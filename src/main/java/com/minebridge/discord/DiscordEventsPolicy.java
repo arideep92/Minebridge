@@ -12,11 +12,16 @@ public final class DiscordEventsPolicy {
     public static boolean playerEventEnabled(
             DiscordEventsSettings settings, boolean join, boolean firstJoin) {
         return settings.enabled()
-                && settings.embedsEnabled()
                 && settings.playerEventsEnabled()
                 && (firstJoin
                         ? settings.firstJoinEnabled() || settings.joinEnabled()
                         : join ? settings.joinEnabled() : settings.leaveEnabled());
+    }
+
+    public static boolean playerEmbedEnabled(DiscordEventsSettings settings) {
+        return settings.enabled()
+                && settings.embedsEnabled()
+                && settings.playerEmbedsEnabled();
     }
 
     public static boolean achievementEnabled(

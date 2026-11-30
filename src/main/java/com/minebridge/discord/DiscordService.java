@@ -22,12 +22,17 @@ import org.bukkit.plugin.IllegalPluginAccessException;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
 public final class DiscordService {
 
+    static final long DEFAULT_SHUTDOWN_EMBED_TIMEOUT_MS = 1500L;
     private static final int OUTGOING_QUEUE_CAPACITY = 100;
     private static final long DIAGNOSTIC_INTERVAL_NANOS = 30_000_000_000L;
     private static final long CONNECTION_TIMEOUT_NANOS = 45_000_000_000L;
@@ -47,6 +52,7 @@ public final class DiscordService {
     private final Function<ConfigManager.Settings, JDA> clientFactory;
     private final Consumer<String> infoLogger;
     private final Consumer<String> warningLogger;
+    private final Consumer<String> inboundBroadcaster;
 
     private volatile JDA jda;
     private volatile JDA pendingJda;
@@ -85,11 +91,22 @@ public final class DiscordService {
             Function<ConfigManager.Settings, JDA> clientFactory,
             Consumer<String> infoLogger,
             Consumer<String> warningLogger) {
+        this(plugin, config, clientFactory, infoLogger, warningLogger, null);
+    }
+
+    DiscordService(
+            MineBridgePlugin plugin,
+            ConfigManager config,
+            Function<ConfigManager.Settings, JDA> clientFactory,
+            Consumer<String> infoLogger,
+            Consumer<String> warningLogger,
+            Consumer<String> inboundBroadcaster) {
         this.plugin = plugin;
         this.config = config;
         this.clientFactory = clientFactory != null ? clientFactory : this::createClient;
         this.infoLogger = infoLogger != null ? infoLogger : ignored -> { };
         this.warningLogger = warningLogger != null ? warningLogger : ignored -> { };
+        this.inboundBroadcaster = inboundBroadcaster;
         this.inboundProcessor = new InboundMessageProcessor<>(
                 InboundMessageProcessor.DEFAULT_CAPACITY,
                 InboundMessageProcessor.DEFAULT_BATCH_SIZE,
@@ -100,6 +117,10 @@ public final class DiscordService {
                         InboundMessageProcessor.DEFAULT_GLOBAL_REFILL_NANOS,
                         System::nanoTime),
                 task -> {
+                    if (inboundBroadcaster != null) {
+                        task.run();
+                        return true;
+                    }
                     if (plugin == null) {
                         return false;
                     }
@@ -381,6 +402,56 @@ public final class DiscordService {
                                 "embed-api-rejected",
                                 formatFailureDiagnostic(
                                         "Discord rejected an announcement embed", error))));
+    }
+
+    public void sendPlainMessage(String channelId, String message) {
+        if (message == null || message.isBlank()) {
+            return;
+        }
+        if (!RelayMessageFormatter.isWithinDiscordLimit(message)) {
+            warnRateLimited(
+                    "outgoing-too-long",
+                    "An outgoing message exceeded Discord's 2000-character limit and was dropped.");
+            return;
+        }
+        sendNotificationRequest(channelId, channel -> channel.sendMessage(message)
+                .setAllowedMentions(List.of())
+                .queue(
+                        ignored -> { },
+                        error -> warnRateLimited(
+                                "outgoing-api-rejected",
+                                formatFailureDiagnostic(
+                                        "Discord rejected an announcement message", error))));
+    }
+
+    public void sendEventEmbedSync(String channelId, MessageEmbed embed, long timeoutMillis) {
+        if (embed == null) {
+            return;
+        }
+        MessageCreateData message = DiscordEmbedFactory.createMessageData(embed);
+        sendNotificationRequest(channelId, channel -> {
+            CompletableFuture<Void> completed = new CompletableFuture<>();
+            channel.sendMessage(message).queue(
+                    ignored -> completed.complete(null),
+                    error -> {
+                        warnRateLimited(
+                                "embed-api-rejected",
+                                formatFailureDiagnostic(
+                                        "Discord rejected an announcement embed", error));
+                        completed.completeExceptionally(error);
+                    });
+            try {
+                completed.get(Math.max(1L, timeoutMillis), TimeUnit.MILLISECONDS);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            } catch (TimeoutException exception) {
+                warnRateLimited(
+                        "embed-api-timeout",
+                        "Timed out waiting to deliver Discord announcement embed during shutdown.");
+            } catch (ExecutionException ignored) {
+                // Already logged by queue error callback.
+            }
+        });
     }
 
     private void sendNotificationRequest(
@@ -847,7 +918,7 @@ public final class DiscordService {
     }
 
     private void broadcastIncoming(InboundMessageProcessor.ChatMessage message) {
-        if (!plugin.isEnabled()) {
+        if (inboundBroadcaster == null && (plugin == null || !plugin.isEnabled())) {
             return;
         }
         try {
@@ -869,7 +940,9 @@ public final class DiscordService {
                     "",
                     message.channel(),
                     discordFormatting.toOptions());
-            if (plugin.isEnabled()) {
+            if (inboundBroadcaster != null) {
+                inboundBroadcaster.accept(formatted);
+            } else if (plugin != null && plugin.isEnabled()) {
                 plugin.getServer().broadcastMessage(formatted);
             }
         } catch (RuntimeException exception) {

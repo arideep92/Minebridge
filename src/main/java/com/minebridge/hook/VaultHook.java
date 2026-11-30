@@ -222,7 +222,7 @@ public class VaultHook {
                 }
 
                 if (permissionClass != null) {
-                    getPrimaryGroupMethod = findCompatibleGroupMethod(permissionClass, "getPrimaryGroup");
+                    getPrimaryGroupMethod = findCompatibleMethod(permissionClass, "getPrimaryGroup");
                 }
 
                 initialized = true;
@@ -241,38 +241,16 @@ public class VaultHook {
                 if (methodName.equals(m.getName())) {
                     Class<?>[] p = m.getParameterTypes();
                     if (p.length == 1 && Player.class.isAssignableFrom(p[0])) {
-                        return m; // Best match: getPlayerPrefix(Player)
+                        return m; // Best match: method(Player)
                     }
                     if (p.length == 2 && String.class.isAssignableFrom(p[0]) && Player.class.isAssignableFrom(p[1])) {
-                        fallback = m; // getPlayerPrefix(String world, Player player)
+                        fallback = m; // method(String world, Player player)
                     }
                     if (p.length == 2 && String.class.isAssignableFrom(p[0]) && String.class.isAssignableFrom(p[1])) {
-                        if (fallback == null) fallback = m; // getPlayerPrefix(String world, String player)
+                        if (fallback == null) fallback = m; // method(String world, String player)
                     }
                     if (p.length == 1 && String.class.isAssignableFrom(p[0])) {
-                        if (fallback == null) fallback = m; // getPlayerPrefix(String player)
-                    }
-                }
-            }
-            return fallback;
-        }
-
-        private static Method findCompatibleGroupMethod(Class<?> clazz, String methodName) {
-            Method fallback = null;
-            for (Method m : clazz.getMethods()) {
-                if (methodName.equals(m.getName())) {
-                    Class<?>[] p = m.getParameterTypes();
-                    if (p.length == 1 && Player.class.isAssignableFrom(p[0])) {
-                        return m;
-                    }
-                    if (p.length == 2 && String.class.isAssignableFrom(p[0]) && Player.class.isAssignableFrom(p[1])) {
-                        fallback = m;
-                    }
-                    if (p.length == 2 && String.class.isAssignableFrom(p[0]) && String.class.isAssignableFrom(p[1])) {
-                        if (fallback == null) fallback = m;
-                    }
-                    if (p.length == 1 && String.class.isAssignableFrom(p[0])) {
-                        if (fallback == null) fallback = m;
+                        if (fallback == null) fallback = m; // method(String player)
                     }
                 }
             }

@@ -134,27 +134,7 @@ public class LuckPermsHook {
      * @return the player's prefix, or an empty string if unavailable
      */
     public String getPrefix(UUID playerUuid) {
-        if (playerUuid == null || !isAvailable()) {
-            return "";
-        }
-        try {
-            Player onlinePlayer = null;
-            try {
-                if (Bukkit.getServer() != null) {
-                    onlinePlayer = Bukkit.getPlayer(playerUuid);
-                }
-            } catch (Throwable ignored) {
-                HookUtil.checkFatal(ignored);
-            }
-            String prefix = prefixResolver.apply(onlinePlayer, playerUuid);
-            return prefix != null ? prefix : "";
-        } catch (Throwable t) {
-            HookUtil.checkFatal(t);
-            if (errorLogger != null) {
-                errorLogger.accept("LuckPerms: failed during getPrefix: " + t.getClass().getSimpleName() + ": " + t.getMessage());
-            }
-            return "";
-        }
+        return resolveByUuid(playerUuid, true);
     }
 
     /**
@@ -187,6 +167,10 @@ public class LuckPermsHook {
      * @return the player's suffix, or an empty string if unavailable
      */
     public String getSuffix(UUID playerUuid) {
+        return resolveByUuid(playerUuid, false);
+    }
+
+    private String resolveByUuid(UUID playerUuid, boolean prefix) {
         if (playerUuid == null || !isAvailable()) {
             return "";
         }
@@ -199,12 +183,13 @@ public class LuckPermsHook {
             } catch (Throwable ignored) {
                 HookUtil.checkFatal(ignored);
             }
-            String suffix = suffixResolver.apply(onlinePlayer, playerUuid);
-            return suffix != null ? suffix : "";
+            String value = (prefix ? prefixResolver : suffixResolver).apply(onlinePlayer, playerUuid);
+            return value != null ? value : "";
         } catch (Throwable t) {
             HookUtil.checkFatal(t);
             if (errorLogger != null) {
-                errorLogger.accept("LuckPerms: failed during getSuffix: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+                errorLogger.accept("LuckPerms: failed during " + (prefix ? "getPrefix" : "getSuffix")
+                        + ": " + t.getClass().getSimpleName() + ": " + t.getMessage());
             }
             return "";
         }

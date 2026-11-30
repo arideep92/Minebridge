@@ -27,7 +27,6 @@ public final class LifecycleManager {
     private final ConfigManager configManager;
     private final Supplier<ConfigManager.Candidate> candidateSupplier;
     private final ChatMetadataService chatMetadataService;
-    private final LuckPermsHook luckPermsHook;
     private final Function<ConfigManager, DiscordService> discordServiceFactory;
     private final Function<ConfigManager, WebhookService> webhookServiceFactory;
     private final Consumer<Runnable> asyncRunner;
@@ -151,7 +150,6 @@ public final class LifecycleManager {
         this.warningLogger = warningLogger != null ? warningLogger : msg -> {};
         this.uptimeSupplier = uptimeSupplier != null ? uptimeSupplier : () -> 0L;
         this.chatMetadataService = chatMetadataService != null ? chatMetadataService : new ChatMetadataService(this.warningLogger);
-        this.luckPermsHook = this.chatMetadataService.getLuckPermsHook();
         this.discordServiceFactory = discordServiceFactory;
         this.webhookServiceFactory = webhookServiceFactory;
         this.asyncRunner = asyncRunner != null ? asyncRunner : Runnable::run;
@@ -182,21 +180,20 @@ public final class LifecycleManager {
             }
             if (initial.settings().mode() == IntegrationMode.WEBHOOK) {
                 webhookService = webhookServiceFactory.apply(configManager);
-                webhookService.start();
                 discordService = null;
+                ensureListenersInitialized();
+                webhookService.start();
                 infoLogger.accept("MineBridge started in WEBHOOK mode.");
             } else if (initial.settings().mode() == IntegrationMode.HYBRID) {
                 webhookService = webhookServiceFactory.apply(configManager);
-                webhookService.start();
                 discordService = discordServiceFactory.apply(configManager);
-                asyncRunner.accept(() -> discordService.start(result -> {
-                    if (result != null && result.successful()) {
+                final DiscordService targetDiscord = discordService;
+                ensureListenersInitialized();
+                webhookService.start();
+                asyncRunner.accept(() -> targetDiscord.start(result -> {
+                    if (!stopping.get() && result != null && result.successful()) {
                         if (initial.settings().hybrid().eventDelivery() == IntegrationMode.BOT) {
-                            if (serverStartedNotificationSent.compareAndSet(false, true)) {
-                                if (eventNotifier != null) {
-                                    eventNotifier.sendServerStart();
-                                }
-                            }
+                            sendServerStartIfNeeded();
                         }
                     }
                 }));
@@ -204,14 +201,12 @@ public final class LifecycleManager {
                 infoLogger.accept("MineBridge started in HYBRID mode.");
             } else {
                 discordService = discordServiceFactory.apply(configManager);
+                final DiscordService targetDiscord = discordService;
                 webhookService = null;
-                asyncRunner.accept(() -> discordService.start(result -> {
-                    if (result != null && result.successful()) {
-                        if (serverStartedNotificationSent.compareAndSet(false, true)) {
-                            if (eventNotifier != null) {
-                                eventNotifier.sendServerStart();
-                            }
-                        }
+                ensureListenersInitialized();
+                asyncRunner.accept(() -> targetDiscord.start(result -> {
+                    if (!stopping.get() && result != null && result.successful()) {
+                        sendServerStartIfNeeded();
                     }
                 }));
                 botSchedulerStarter.run();
@@ -234,8 +229,19 @@ public final class LifecycleManager {
                 discordService = discordServiceFactory.apply(configManager);
                 discordService.markConfigurationInvalid();
             }
+            ensureListenersInitialized();
         }
 
+        if (initial.valid() && initial.settings() != null) {
+            if (initial.settings().mode() == IntegrationMode.WEBHOOK
+                    || (initial.settings().mode() == IntegrationMode.HYBRID
+                            && initial.settings().hybrid().eventDelivery() == IntegrationMode.WEBHOOK)) {
+                sendServerStartIfNeeded();
+            }
+        }
+    }
+
+    private void ensureListenersInitialized() {
         if (eventNotifier == null) {
             eventNotifier = new DiscordEventNotifier(discordService, webhookService, configManager);
         } else {
@@ -247,17 +253,11 @@ public final class LifecycleManager {
         } else {
             chatListener.updateServices(discordService, webhookService);
         }
+    }
 
-        if (initial.valid() && initial.settings() != null) {
-            if (initial.settings().mode() == IntegrationMode.WEBHOOK
-                    || (initial.settings().mode() == IntegrationMode.HYBRID
-                            && initial.settings().hybrid().eventDelivery() == IntegrationMode.WEBHOOK)) {
-                if (serverStartedNotificationSent.compareAndSet(false, true)) {
-                    if (eventNotifier != null) {
-                        eventNotifier.sendServerStart();
-                    }
-                }
-            }
+    private void sendServerStartIfNeeded() {
+        if (!stopping.get() && eventNotifier != null && serverStartedNotificationSent.compareAndSet(false, true)) {
+            eventNotifier.sendServerStart();
         }
     }
 
@@ -288,263 +288,207 @@ public final class LifecycleManager {
             return;
         }
 
-        IntegrationMode currentMode;
-        if (webhookService != null && discordService != null) {
-            currentMode = IntegrationMode.HYBRID;
-        } else if (webhookService != null && discordService == null) {
-            currentMode = IntegrationMode.WEBHOOK;
-        } else if (discordService != null && webhookService == null) {
-            currentMode = IntegrationMode.BOT;
-        } else if (configManager != null && configManager.currentSettings() != null) {
-            currentMode = configManager.currentSettings().mode();
-        } else {
-            currentMode = IntegrationMode.BOT;
-        }
+        IntegrationMode currentMode = resolveCurrentMode();
         IntegrationMode targetMode = candidate.settings().mode();
 
         if (currentMode == IntegrationMode.BOT && targetMode == IntegrationMode.BOT) {
             botSchedulerStarter.run();
-            if (discordService != null && !discordService.isStopping()) {
-                long requestId = discordService.beginReloadRequest();
-                asyncRunner.accept(() -> discordService.reload(requestId, candidate, result -> {
-                    if (callback != null) {
-                        callback.accept(result);
-                    }
-                }));
-            } else {
-                if (discordService != null) {
-                    discordService.stop();
-                }
-                if (configManager != null) {
-                    configManager.commit(candidate);
-                }
-                discordService = discordServiceFactory.apply(configManager);
-                eventNotifier.updateServices(discordService, null);
-                chatListener.updateServices(discordService, null);
-                asyncRunner.accept(() -> discordService.start(result -> {
-                    if (callback != null) {
-                        callback.accept(result);
-                    }
-                }));
-            }
+            reloadOrStartDiscord(candidate, null, false, callback, null);
             return;
         }
 
         if (currentMode == IntegrationMode.WEBHOOK && targetMode == IntegrationMode.WEBHOOK) {
-            if (configManager != null) {
-                configManager.commit(candidate);
-            }
-            if (webhookService == null || webhookService.isStopping()) {
-                webhookService = webhookServiceFactory.apply(configManager);
-            }
-            webhookService.start();
-            eventNotifier.updateServices(null, webhookService);
-            chatListener.updateServices(null, webhookService);
-            if (callback != null) {
-                callback.accept(new ReloadResult(true, "Discord Webhook configuration reloaded successfully."));
-            }
+            commitCandidate(candidate);
+            WebhookService activeWebhook = ensureWebhookStarted();
+            updateListeners(null, activeWebhook);
+            notifyReload(callback, true, "Discord Webhook configuration reloaded successfully.");
             return;
         }
 
         if (currentMode == IntegrationMode.HYBRID && targetMode == IntegrationMode.HYBRID) {
-            if (configManager != null) {
-                configManager.commit(candidate);
-            }
-            if (webhookService == null || webhookService.isStopping()) {
-                webhookService = webhookServiceFactory.apply(configManager);
-            }
-            webhookService.start();
+            commitCandidate(candidate);
+            WebhookService activeWebhook = ensureWebhookStarted();
             botSchedulerStarter.run();
-            if (discordService != null && !discordService.isStopping()) {
-                long requestId = discordService.beginReloadRequest();
-                asyncRunner.accept(() -> discordService.reload(requestId, candidate, result -> {
-                    eventNotifier.updateServices(discordService, webhookService);
-                    chatListener.updateServices(discordService, webhookService);
-                    if (callback != null) {
-                        callback.accept(result);
-                    }
-                }));
-            } else {
-                if (discordService != null) {
-                    discordService.stop();
-                }
-                discordService = discordServiceFactory.apply(configManager);
-                eventNotifier.updateServices(discordService, webhookService);
-                chatListener.updateServices(discordService, webhookService);
-                asyncRunner.accept(() -> discordService.start(result -> {
-                    if (callback != null) {
-                        callback.accept(result);
-                    }
-                }));
-            }
+            reloadOrStartDiscord(candidate, activeWebhook, true, callback, null);
             return;
         }
 
         if (currentMode == IntegrationMode.BOT && targetMode == IntegrationMode.HYBRID) {
-            if (configManager != null) {
-                configManager.commit(candidate);
-            }
-            if (webhookService == null || webhookService.isStopping()) {
-                webhookService = webhookServiceFactory.apply(configManager);
-            }
-            webhookService.start();
+            commitCandidate(candidate);
+            WebhookService activeWebhook = ensureWebhookStarted();
             botSchedulerStarter.run();
-            if (discordService != null && !discordService.isStopping()) {
-                long requestId = discordService.beginReloadRequest();
-                asyncRunner.accept(() -> discordService.reload(requestId, candidate, result -> {
-                    eventNotifier.updateServices(discordService, webhookService);
-                    chatListener.updateServices(discordService, webhookService);
-                    infoLogger.accept("Switched integration mode from BOT to HYBRID.");
-                    if (callback != null) {
-                        callback.accept(new ReloadResult(result != null && result.successful(), "Switched integration mode from BOT to HYBRID."));
-                    }
-                }));
-            } else {
-                if (discordService != null) {
-                    discordService.stop();
-                }
-                discordService = discordServiceFactory.apply(configManager);
-                eventNotifier.updateServices(discordService, webhookService);
-                chatListener.updateServices(discordService, webhookService);
-                infoLogger.accept("Switched integration mode from BOT to HYBRID.");
-                asyncRunner.accept(() -> discordService.start(result -> {
-                    if (callback != null) {
-                        callback.accept(new ReloadResult(result != null && result.successful(), "Switched integration mode from BOT to HYBRID."));
-                    }
-                }));
-            }
+            reloadOrStartDiscord(candidate, activeWebhook, true, callback,
+                    "Switched integration mode from BOT to HYBRID.");
             return;
         }
 
         if (currentMode == IntegrationMode.WEBHOOK && targetMode == IntegrationMode.HYBRID) {
-            if (configManager != null) {
-                configManager.commit(candidate);
-            }
-            if (webhookService == null || webhookService.isStopping()) {
-                webhookService = webhookServiceFactory.apply(configManager);
-            }
-            webhookService.start();
-            if (discordService != null) {
-                discordService.stop();
-                discordService = null;
-            }
-            discordService = discordServiceFactory.apply(configManager);
-            eventNotifier.updateServices(discordService, webhookService);
-            chatListener.updateServices(discordService, webhookService);
+            commitCandidate(candidate);
+            WebhookService activeWebhook = ensureWebhookStarted();
+            stopDiscord();
+            DiscordService targetDiscord = startNewDiscord(activeWebhook);
             botSchedulerStarter.run();
             infoLogger.accept("Switched integration mode from WEBHOOK to HYBRID.");
-            asyncRunner.accept(() -> discordService.start(result -> {
-                if (callback != null) {
-                    callback.accept(new ReloadResult(result != null && result.successful(), "Switched integration mode from WEBHOOK to HYBRID."));
-                }
-            }));
+            asyncRunner.accept(() -> targetDiscord.start(result ->
+                    notifyReload(callback, result != null && result.successful(),
+                            "Switched integration mode from WEBHOOK to HYBRID.")));
             return;
         }
 
         if (currentMode == IntegrationMode.HYBRID && targetMode == IntegrationMode.BOT) {
-            if (webhookService != null) {
-                webhookService.stop();
-                webhookService = null;
-            }
-            if (configManager != null) {
-                configManager.commit(candidate);
-            }
+            stopWebhook();
+            commitCandidate(candidate);
             botSchedulerStarter.run();
-            if (discordService != null && !discordService.isStopping()) {
-                long requestId = discordService.beginReloadRequest();
-                asyncRunner.accept(() -> discordService.reload(requestId, candidate, result -> {
-                    eventNotifier.updateServices(discordService, null);
-                    chatListener.updateServices(discordService, null);
-                    infoLogger.accept("Switched integration mode from HYBRID to BOT.");
-                    if (callback != null) {
-                        callback.accept(new ReloadResult(result != null && result.successful(), "Switched integration mode from HYBRID to BOT."));
-                    }
-                }));
-            } else {
-                if (discordService != null) {
-                    discordService.stop();
-                }
-                discordService = discordServiceFactory.apply(configManager);
-                eventNotifier.updateServices(discordService, null);
-                chatListener.updateServices(discordService, null);
-                infoLogger.accept("Switched integration mode from HYBRID to BOT.");
-                asyncRunner.accept(() -> discordService.start(result -> {
-                    if (callback != null) {
-                        callback.accept(new ReloadResult(result != null && result.successful(), "Switched integration mode from HYBRID to BOT."));
-                    }
-                }));
-            }
+            reloadOrStartDiscord(candidate, null, true, callback,
+                    "Switched integration mode from HYBRID to BOT.");
             return;
         }
 
         if (currentMode == IntegrationMode.HYBRID && targetMode == IntegrationMode.WEBHOOK) {
-            botSchedulerCanceler.run();
-            if (discordService != null) {
-                discordService.stop();
-                discordService = null;
-            }
-            if (configManager != null) {
-                configManager.commit(candidate);
-            }
-            if (webhookService == null || webhookService.isStopping()) {
-                webhookService = webhookServiceFactory.apply(configManager);
-            }
-            webhookService.start();
-            eventNotifier.updateServices(null, webhookService);
-            chatListener.updateServices(null, webhookService);
-            infoLogger.accept("Switched integration mode from HYBRID to WEBHOOK.");
-            if (callback != null) {
-                callback.accept(new ReloadResult(true, "Switched integration mode from HYBRID to WEBHOOK."));
-            }
+            switchToWebhook(candidate, "Switched integration mode from HYBRID to WEBHOOK.", false, callback);
             return;
         }
 
         if (currentMode == IntegrationMode.BOT && targetMode == IntegrationMode.WEBHOOK) {
-            botSchedulerCanceler.run();
-            if (discordService != null) {
-                discordService.stop();
-                discordService = null;
-            }
-            if (webhookService != null) {
-                webhookService.stop();
-                webhookService = null;
-            }
-            if (configManager != null) {
-                configManager.commit(candidate);
-            }
-            webhookService = webhookServiceFactory.apply(configManager);
-            webhookService.start();
-            eventNotifier.updateServices(null, webhookService);
-            chatListener.updateServices(null, webhookService);
-            infoLogger.accept("Switched integration mode from BOT to WEBHOOK.");
-            if (callback != null) {
-                callback.accept(new ReloadResult(true, "Switched integration mode from BOT to WEBHOOK."));
-            }
+            switchToWebhook(candidate, "Switched integration mode from BOT to WEBHOOK.", true, callback);
             return;
         }
 
         if (currentMode == IntegrationMode.WEBHOOK && targetMode == IntegrationMode.BOT) {
-            if (webhookService != null) {
-                webhookService.stop();
-                webhookService = null;
-            }
-            if (discordService != null) {
-                discordService.stop();
-                discordService = null;
-            }
-            if (configManager != null) {
-                configManager.commit(candidate);
-            }
-            discordService = discordServiceFactory.apply(configManager);
-            eventNotifier.updateServices(discordService, null);
-            chatListener.updateServices(discordService, null);
+            stopWebhook();
+            stopDiscord();
+            commitCandidate(candidate);
+            DiscordService targetDiscord = startNewDiscord(null);
             botSchedulerStarter.run();
             infoLogger.accept("Switched integration mode from WEBHOOK to BOT.");
-            asyncRunner.accept(() -> discordService.start(result -> {
+            asyncRunner.accept(() -> targetDiscord.start(result -> {
                 if (callback != null) {
                     callback.accept(result);
                 }
             }));
+        }
+    }
+
+    private IntegrationMode resolveCurrentMode() {
+        if (webhookService != null && discordService != null) {
+            return IntegrationMode.HYBRID;
+        }
+        if (webhookService != null) {
+            return IntegrationMode.WEBHOOK;
+        }
+        if (discordService != null) {
+            return IntegrationMode.BOT;
+        }
+        if (configManager != null && configManager.currentSettings() != null) {
+            return configManager.currentSettings().mode();
+        }
+        return IntegrationMode.BOT;
+    }
+
+    private void commitCandidate(ConfigManager.Candidate candidate) {
+        if (configManager != null) {
+            configManager.commit(candidate);
+        }
+    }
+
+    private WebhookService ensureWebhookStarted() {
+        if (webhookService == null || webhookService.isStopping()) {
+            webhookService = webhookServiceFactory.apply(configManager);
+        }
+        webhookService.start();
+        return webhookService;
+    }
+
+    private void stopWebhook() {
+        if (webhookService != null) {
+            webhookService.stop();
+            webhookService = null;
+        }
+    }
+
+    private void stopDiscord() {
+        if (discordService != null) {
+            discordService.stop();
+            discordService = null;
+        }
+    }
+
+    private DiscordService startNewDiscord(WebhookService activeWebhook) {
+        discordService = discordServiceFactory.apply(configManager);
+        DiscordService targetDiscord = discordService;
+        updateListeners(targetDiscord, activeWebhook);
+        return targetDiscord;
+    }
+
+    private void updateListeners(DiscordService targetDiscord, WebhookService targetWebhook) {
+        if (eventNotifier != null) {
+            eventNotifier.updateServices(targetDiscord, targetWebhook);
+        }
+        if (chatListener != null) {
+            chatListener.updateServices(targetDiscord, targetWebhook);
+        }
+    }
+
+    private void switchToWebhook(
+            ConfigManager.Candidate candidate,
+            String switchMessage,
+            boolean forceNewWebhook,
+            Consumer<ReloadResult> callback) {
+        botSchedulerCanceler.run();
+        stopDiscord();
+        if (forceNewWebhook) {
+            stopWebhook();
+        }
+        commitCandidate(candidate);
+        WebhookService activeWebhook = ensureWebhookStarted();
+        updateListeners(null, activeWebhook);
+        infoLogger.accept(switchMessage);
+        notifyReload(callback, true, switchMessage);
+    }
+
+    private void reloadOrStartDiscord(
+            ConfigManager.Candidate candidate,
+            WebhookService activeWebhook,
+            boolean updateListenersOnReload,
+            Consumer<ReloadResult> callback,
+            String transitionMessage) {
+        if (discordService != null && !discordService.isStopping()) {
+            final DiscordService targetDiscord = discordService;
+            long requestId = targetDiscord.beginReloadRequest();
+            asyncRunner.accept(() -> targetDiscord.reload(requestId, candidate, result -> {
+                if (updateListenersOnReload) {
+                    updateListeners(discordService, webhookService);
+                }
+                if (transitionMessage != null) {
+                    infoLogger.accept(transitionMessage);
+                    notifyReload(callback, result != null && result.successful(), transitionMessage);
+                } else if (callback != null) {
+                    callback.accept(result);
+                }
+            }));
+            return;
+        }
+        stopDiscord();
+        if (activeWebhook == null) {
+            commitCandidate(candidate);
+        }
+        DiscordService targetDiscord = startNewDiscord(activeWebhook);
+        if (transitionMessage != null) {
+            infoLogger.accept(transitionMessage);
+        }
+        asyncRunner.accept(() -> targetDiscord.start(result -> {
+            if (transitionMessage != null) {
+                notifyReload(callback, result != null && result.successful(), transitionMessage);
+            } else if (callback != null) {
+                callback.accept(result);
+            }
+        }));
+    }
+
+    private static void notifyReload(
+            Consumer<ReloadResult> callback, boolean successful, String message) {
+        if (callback != null) {
+            callback.accept(new ReloadResult(successful, message));
         }
     }
 
@@ -584,14 +528,7 @@ public final class LifecycleManager {
     public MineBridgeStatus getStatus() {
         ConfigManager.Settings settings = configManager != null ? configManager.currentSettings() : null;
         IntegrationMode mode = settings != null ? settings.mode() : IntegrationMode.BOT;
-        boolean luckPermsAvailable = false;
-        try {
-            luckPermsAvailable = luckPermsHook != null && luckPermsHook.isAvailable();
-        } catch (Throwable t) {
-            com.minebridge.hook.HookUtil.checkFatal(t);
-            warningLogger.accept("Optional integration LuckPerms failed during isAvailable: "
-                    + t.getClass().getSimpleName() + (t.getMessage() != null ? ": " + t.getMessage() : ""));
-        }
+        boolean luckPermsAvailable = chatMetadataService != null && chatMetadataService.isLuckPermsAvailable();
         long uptime = uptimeSupplier.getAsLong();
         boolean chatEnabled = configManager != null && configManager.chatEnabled();
         boolean eventsEnabled = configManager != null && configManager.eventsEnabled();
@@ -687,7 +624,7 @@ public final class LifecycleManager {
     }
 
     public LuckPermsHook getLuckPermsHook() {
-        return luckPermsHook;
+        return chatMetadataService != null ? chatMetadataService.getLuckPermsHook() : null;
     }
 
     public ChatMetadataService getChatMetadataService() {

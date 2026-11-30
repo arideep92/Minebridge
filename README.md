@@ -84,16 +84,16 @@ MineBridge is a lightweight, reliable Minecraft–Discord integration plugin for
 
 ### Download or Build
 
-1. Download the latest `MineBridge-1.4.1.jar` release from [Modrinth](https://modrinth.com/plugin/minebridge) or [GitHub Releases](https://github.com/arideep92/Minebridge/releases).
+1. Download the latest `MineBridge-1.4.2.jar` release from [Modrinth](https://modrinth.com/plugin/minebridge) or [GitHub Releases](https://github.com/arideep92/Minebridge/releases).
 2. Alternatively, compile from source:
    ```sh
    ./gradlew shadowJar
    ```
-   The shaded JAR will be created at `build/libs/MineBridge-1.4.1.jar`.
+   The shaded JAR will be created at `build/libs/MineBridge-1.4.2.jar`.
 
 ### Installation
 
-1. Place `MineBridge-1.4.1.jar` into your server's `plugins/` directory.
+1. Place `MineBridge-1.4.2.jar` into your server's `plugins/` directory.
 2. Start the server. MineBridge will automatically generate the default `plugins/MineBridge/config.yml` on first boot.
 3. Configure **BOT Mode**, **WEBHOOK Mode**, or **HYBRID Mode** as described in the guides below.
 4. Execute `/minebridge reload` (or `/mb reload`) in-game or from console to apply the configuration.
@@ -330,7 +330,7 @@ The following message categories are strictly excluded from Discord synchronizat
 
 ## Modular Configuration Architecture
 
-MineBridge v1.4.1 organizes settings into **four distinct, modular YAML configuration files**, providing a beginner-friendly setup for new servers while offering comprehensive advanced customization:
+MineBridge v1.4.2 organizes settings into **four distinct, modular YAML configuration files**, providing a beginner-friendly setup for new servers while offering comprehensive advanced customization:
 
 ```
 plugins/MineBridge/
@@ -489,7 +489,7 @@ MineBridge provides a unified administrative and player command interface under 
 - **Discord messages not appearing in Minecraft**:
   - Webhooks are strictly one-way (outbound from Minecraft to Discord). Webhook mode cannot read messages from Discord. Switch to `BOT` mode if you need two-way chat.
 - **Dropped messages during chat spikes**:
-  - MineBridge buffers messages in a bounded FIFO queue and honors Discord's HTTP 429 rate limits. If thousands of messages are sent rapidly, excess messages may be dropped to protect server memory. Check dropped counts in `/mb status`.
+  - MineBridge buffers messages in a bounded FIFO queue, honors Discord's HTTP 429 rate limits, enforces `"allowed_mentions": {"parse": []}` on webhook payloads, and drains pending outbound notifications within a bounded timeout during shutdown. Check dropped counts in `/mb status` and warnings in server logs.
 
 ### Optional Integrations
 - **Prefixes or suffixes not appearing**:

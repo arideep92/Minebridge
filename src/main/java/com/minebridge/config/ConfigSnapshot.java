@@ -27,7 +27,10 @@ public record ConfigSnapshot(
         ConfigManager.HybridSettings hybrid,
         ConfigManager.ChatFormattingSettings chatFormatting,
         ConfigManager.NotificationSettings notifications,
-        ConfigManager.StartupSettings startup) {
+        ConfigManager.StartupSettings startup,
+        boolean deathsEnabled,
+        boolean advancementsEnabled,
+        ConfigManager.IntegrationsSettings integrations) {
 
     public ConfigSnapshot {
         mode = mode == null ? IntegrationMode.BOT : mode;
@@ -45,6 +48,37 @@ public record ConfigSnapshot(
         chatFormatting = chatFormatting == null ? ConfigManager.defaultChatFormattingSettings() : chatFormatting;
         notifications = notifications == null ? ConfigManager.NotificationSettings.defaultSettings() : notifications;
         startup = startup == null ? ConfigManager.StartupSettings.defaultSettings() : startup;
+        integrations = integrations == null ? ConfigManager.IntegrationsSettings.defaultSettings() : integrations;
+    }
+
+    public ConfigSnapshot(
+            IntegrationMode mode,
+            String botToken,
+            String channelId,
+            boolean chatEnabled,
+            boolean eventsEnabled,
+            Map<String, String> messages,
+            boolean serverStatusEnabled,
+            boolean playerListEnabled,
+            ConfigManager.DeathSettings deathMessages,
+            ConfigManager.AchievementSettings achievements,
+            ConfigManager.DiscordEventsSettings discordEvents,
+            ConfigManager.WebhookSettings webhook,
+            String serverName,
+            ConfigManager.EmbedFooterSettings embedFooter,
+            boolean updateCheckerEnabled,
+            ConfigManager.CrossWorldSettings crossWorld,
+            ConfigManager.HybridSettings hybrid,
+            ConfigManager.ChatFormattingSettings chatFormatting,
+            ConfigManager.NotificationSettings notifications,
+            ConfigManager.StartupSettings startup) {
+        this(mode, botToken, channelId, chatEnabled, eventsEnabled,
+                messages, serverStatusEnabled, playerListEnabled,
+                deathMessages, achievements, discordEvents,
+                webhook, serverName, embedFooter, updateCheckerEnabled,
+                crossWorld, hybrid, chatFormatting,
+                notifications, startup,
+                true, true, ConfigManager.IntegrationsSettings.defaultSettings());
     }
 
     public ConfigSnapshot(
@@ -84,9 +118,11 @@ public record ConfigSnapshot(
                 true,
                 Map.of(
                         "messages.minecraft-to-discord", "{prefix}**{player}**{suffix}: {message}",
+                        "messages.minecraft-to-discord-webhook", "{message}",
                         "messages.discord-to-minecraft", "&9[Discord] &f{player}: {message}",
                         "messages.player-join", "🟢 **{player}** joined the server.",
                         "messages.player-leave", "🔴 **{player}** left the server.",
+                        "messages.player-first-join", "🌟 Welcome **{player}** to the server for the first time!",
                         "messages.server-status", "&7Server &8| &a{online}&7/&f{max} players online",
                         "messages.player-list", "&7Online players (&f{online}&7/&f{max}&7): {players}"
                 ),
@@ -129,7 +165,10 @@ public record ConfigSnapshot(
                 s.hybrid(),
                 s.chatFormatting(),
                 s.notifications(),
-                s.startup()
+                s.startup(),
+                s.deathsEnabled(),
+                s.advancementsEnabled(),
+                s.integrations()
         );
     }
 
@@ -158,7 +197,10 @@ public record ConfigSnapshot(
                 hybrid,
                 chatFormatting,
                 notifications,
-                startup
+                startup,
+                deathsEnabled,
+                advancementsEnabled,
+                integrations
         );
     }
 }

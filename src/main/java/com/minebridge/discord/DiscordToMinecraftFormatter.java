@@ -32,6 +32,12 @@ public final class DiscordToMinecraftFormatter {
     private static final Pattern MULTI_RESET_PATTERN =
             Pattern.compile("(§r)+");
 
+    /**
+     * Formatting toggles for Discord-to-Minecraft translation.
+     * {@code showLinks} is retained for binary compatibility and unused; attachment relays are
+     * controlled independently by {@code formatting.discord-to-minecraft.show-attachments} in
+     * {@link DiscordMessageListener}.
+     */
     public record Options(
             boolean formatConversion,
             boolean allowBold,

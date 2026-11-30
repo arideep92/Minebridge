@@ -75,29 +75,13 @@ public class SkinAvatarService {
         }
 
         long now = System.nanoTime();
-
-        if (uuid != null) {
-            CacheEntry existing = cache.get(uuid);
-            if (existing != null) {
-                if (now < existing.expiresAtNanos) {
-                    return existing.avatarUrl;
-                } else {
-                    cache.remove(uuid, existing);
-                }
-            }
+        String cached = lookupCached(uuid, now);
+        if (cached != null) {
+            return cached;
         }
 
         String resolved = resolveUrl(uuid, playerName, template, serverName);
-
-        if (uuid != null && !resolved.isEmpty()) {
-            if (cache.size() >= maxEntries) {
-                pruneExpiredOrOldest(now);
-            }
-            if (cache.size() < maxEntries) {
-                cache.put(uuid, new CacheEntry(resolved, now + ttlNanos));
-            }
-        }
-
+        storeCached(uuid, resolved, now);
         return resolved;
     }
 
@@ -150,13 +134,9 @@ public class SkinAvatarService {
             return fallbackAvatarUrl != null ? fallbackAvatarUrl : "";
         }
         long now = System.nanoTime();
-        CacheEntry existing = cache.get(uuid);
-        if (existing != null) {
-            if (now < existing.expiresAtNanos) {
-                return existing.avatarUrl;
-            } else {
-                cache.remove(uuid, existing);
-            }
+        String cached = lookupCached(uuid, now);
+        if (cached != null) {
+            return cached;
         }
 
         String resolved = getCrafatarAvatarUrl(uuid);
@@ -164,14 +144,34 @@ public class SkinAvatarService {
             return fallbackAvatarUrl != null ? fallbackAvatarUrl : "";
         }
 
+        storeCached(uuid, resolved, now);
+        return resolved;
+    }
+
+    private String lookupCached(UUID uuid, long now) {
+        if (uuid == null) {
+            return null;
+        }
+        CacheEntry existing = cache.get(uuid);
+        if (existing != null) {
+            if (now < existing.expiresAtNanos) {
+                return existing.avatarUrl;
+            }
+            cache.remove(uuid, existing);
+        }
+        return null;
+    }
+
+    private void storeCached(UUID uuid, String resolved, long now) {
+        if (uuid == null || resolved == null || resolved.isEmpty()) {
+            return;
+        }
         if (cache.size() >= maxEntries) {
             pruneExpiredOrOldest(now);
         }
         if (cache.size() < maxEntries) {
             cache.put(uuid, new CacheEntry(resolved, now + ttlNanos));
         }
-
-        return resolved;
     }
 
     public String getPlayerAvatar(UUID uuid) {

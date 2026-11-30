@@ -33,6 +33,12 @@ public final class DiscordDeathNotifier {
         }
         String description = DeathMessageFormatter.formatDiscord(
                 descTemplate, context, message);
+        UUID victimUuid = context != null ? context.victimUuid() : null;
+        if (!settings.embedEnabled()) {
+            String victimName = context != null ? context.victim() : "";
+            notifier.sendText(channelId, victimName, victimUuid, description);
+            return;
+        }
         var embed = DiscordEmbedFactory.death(
                 title,
                 description,
@@ -40,7 +46,6 @@ public final class DiscordDeathNotifier {
                 settings.embedColor(),
                 notifier.footer(),
                 notifier.footerIconUrl());
-        UUID victimUuid = context != null ? context.victimUuid() : null;
         notifier.send(channelId, embed, victimUuid);
     }
 }

@@ -76,24 +76,11 @@ public final class RelayMessageFormatter {
         String effectiveUuid = uuid != null ? uuid : "";
 
         String preparedTemplate = template != null ? template : "";
-        String formattedPrefix = "";
-        String formattedSuffix = "";
-
-        if (!effectivePrefix.isBlank()) {
-            String sanitized = escapeDiscordPrefix(effectivePrefix.trim());
-            formattedPrefix = sanitized + " ";
-            preparedTemplate = preparedTemplate.replace("{prefix} ", "{prefix}");
-        } else {
-            preparedTemplate = preparedTemplate.replace("{prefix} ", "");
-        }
-
-        if (!effectiveSuffix.isBlank()) {
-            String sanitized = escapeDiscordPrefix(effectiveSuffix.trim());
-            formattedSuffix = " " + sanitized;
-            preparedTemplate = preparedTemplate.replace(" {suffix}", "{suffix}");
-        } else {
-            preparedTemplate = preparedTemplate.replace(" {suffix}", "");
-        }
+        AffixResolution affixes = resolveAffixes(
+                preparedTemplate,
+                effectivePrefix,
+                effectiveSuffix,
+                RelayMessageFormatter::escapeDiscordPrefix);
 
         String formattedMessage = formattingOptions != null
                 ? MinecraftToDiscordFormatter.format(message, formattingOptions)
@@ -109,10 +96,10 @@ public final class RelayMessageFormatter {
         placeholders.put("world", escapeDiscordUserText(effectiveWorld));
         placeholders.put("world_alias", escapeDiscordUserText(effectiveWorldAlias));
         placeholders.put("uuid", escapeDiscordUserText(effectiveUuid));
-        placeholders.put("prefix", formattedPrefix);
-        placeholders.put("suffix", formattedSuffix);
+        placeholders.put("prefix", affixes.prefix());
+        placeholders.put("suffix", affixes.suffix());
 
-        return replacePlaceholders(preparedTemplate, placeholders);
+        return replacePlaceholders(affixes.template(), placeholders);
     }
 
     public static String formatForMinecraft(String template, String player, String message) {
@@ -177,24 +164,11 @@ public final class RelayMessageFormatter {
         String effectiveChannel = channel != null ? channel : "";
 
         String preparedTemplate = template != null ? template : "";
-        String formattedPrefix = "";
-        String formattedSuffix = "";
-
-        if (!effectivePrefix.isBlank()) {
-            String sanitized = sanitizePrefix(effectivePrefix.trim());
-            formattedPrefix = sanitized + " ";
-            preparedTemplate = preparedTemplate.replace("{prefix} ", "{prefix}");
-        } else {
-            preparedTemplate = preparedTemplate.replace("{prefix} ", "");
-        }
-
-        if (!effectiveSuffix.isBlank()) {
-            String sanitized = sanitizePrefix(effectiveSuffix.trim());
-            formattedSuffix = " " + sanitized;
-            preparedTemplate = preparedTemplate.replace(" {suffix}", "{suffix}");
-        } else {
-            preparedTemplate = preparedTemplate.replace(" {suffix}", "");
-        }
+        AffixResolution affixes = resolveAffixes(
+                preparedTemplate,
+                effectivePrefix,
+                effectiveSuffix,
+                RelayMessageFormatter::sanitizePrefix);
 
         String formattedMessage = formattingOptions != null
                 ? DiscordToMinecraftFormatter.format(message, formattingOptions)
@@ -209,10 +183,10 @@ public final class RelayMessageFormatter {
         placeholders.put("message", formattedMessage);
         placeholders.put("timestamp", sanitizeText(timestamp));
         placeholders.put("server", sanitizeText(effectiveServer));
-        placeholders.put("prefix", formattedPrefix);
-        placeholders.put("suffix", formattedSuffix);
+        placeholders.put("prefix", affixes.prefix());
+        placeholders.put("suffix", affixes.suffix());
 
-        return replacePlaceholders(preparedTemplate, placeholders);
+        return replacePlaceholders(affixes.template(), placeholders);
     }
 
     public static String sanitizePrefix(String input) {
@@ -226,20 +200,7 @@ public final class RelayMessageFormatter {
                 .replace('\r', ' ')
                 .replace('\n', ' ')
                 .replace('\t', ' ');
-        StringBuilder safe = new StringBuilder(sanitized.length());
-        for (int index = 0; index < sanitized.length(); index++) {
-            char current = sanitized.charAt(index);
-            if (Character.isHighSurrogate(current)) {
-                if (index + 1 < sanitized.length()
-                        && Character.isLowSurrogate(sanitized.charAt(index + 1))) {
-                    safe.append(current).append(sanitized.charAt(++index));
-                }
-            } else if (!Character.isLowSurrogate(current)
-                    && !Character.isISOControl(current)) {
-                safe.append(current);
-            }
-        }
-        return safe.toString();
+        return stripControlCharsAndLonelySurrogates(sanitized);
     }
 
     public static String formatWebhookUsername(
@@ -280,29 +241,15 @@ public final class RelayMessageFormatter {
         String effectiveWorldAlias = (worldAlias != null && !worldAlias.isBlank()) ? worldAlias : effectiveWorld;
         String effectiveUuid = uuid != null ? uuid : "";
 
-        String preparedTemplate = effectiveTemplate;
-        String formattedPrefix = "";
-        String formattedSuffix = "";
+        AffixResolution affixes = resolveAffixes(
+                effectiveTemplate,
+                effectivePrefix,
+                effectiveSuffix,
+                RelayMessageFormatter::sanitizePrefix);
 
-        if (!effectivePrefix.isBlank()) {
-            String sanitized = sanitizePrefix(effectivePrefix);
-            formattedPrefix = sanitized + " ";
-            preparedTemplate = preparedTemplate.replace("{prefix} ", "{prefix}");
-        } else {
-            preparedTemplate = preparedTemplate.replace("{prefix} ", "");
-        }
-
-        if (!effectiveSuffix.isBlank()) {
-            String sanitized = sanitizePrefix(effectiveSuffix);
-            formattedSuffix = " " + sanitized;
-            preparedTemplate = preparedTemplate.replace(" {suffix}", "{suffix}");
-        } else {
-            preparedTemplate = preparedTemplate.replace(" {suffix}", "");
-        }
-
-        return replacePlaceholders(preparedTemplate, Map.of(
-                "prefix", formattedPrefix,
-                "suffix", formattedSuffix,
+        return replacePlaceholders(affixes.template(), Map.of(
+                "prefix", affixes.prefix(),
+                "suffix", affixes.suffix(),
                 "player", effectivePlayer,
                 "nickname", effectiveNickname,
                 "display_name", effectiveNickname,
@@ -329,20 +276,53 @@ public final class RelayMessageFormatter {
                 .replace('\r', ' ')
                 .replace('\n', ' ')
                 .replace('\t', ' ');
-        StringBuilder safe = new StringBuilder(sanitized.length());
-        for (int index = 0; index < sanitized.length(); index++) {
-            char current = sanitized.charAt(index);
+        return stripControlCharsAndLonelySurrogates(sanitized).trim();
+    }
+
+    private record AffixResolution(String template, String prefix, String suffix) {
+    }
+
+    private static AffixResolution resolveAffixes(
+            String template,
+            String rawPrefix,
+            String rawSuffix,
+            java.util.function.Function<String, String> sanitizer) {
+        String prepared = template;
+        String formattedPrefix = "";
+        String formattedSuffix = "";
+
+        if (rawPrefix != null && !rawPrefix.isBlank()) {
+            formattedPrefix = sanitizer.apply(rawPrefix.trim()) + " ";
+            prepared = prepared.replace("{prefix} ", "{prefix}");
+        } else {
+            prepared = prepared.replace("{prefix} ", "");
+        }
+
+        if (rawSuffix != null && !rawSuffix.isBlank()) {
+            formattedSuffix = " " + sanitizer.apply(rawSuffix.trim());
+            prepared = prepared.replace(" {suffix}", "{suffix}");
+        } else {
+            prepared = prepared.replace(" {suffix}", "");
+        }
+
+        return new AffixResolution(prepared, formattedPrefix, formattedSuffix);
+    }
+
+    private static String stripControlCharsAndLonelySurrogates(String input) {
+        StringBuilder safe = new StringBuilder(input.length());
+        for (int index = 0; index < input.length(); index++) {
+            char current = input.charAt(index);
             if (Character.isHighSurrogate(current)) {
-                if (index + 1 < sanitized.length()
-                        && Character.isLowSurrogate(sanitized.charAt(index + 1))) {
-                    safe.append(current).append(sanitized.charAt(++index));
+                if (index + 1 < input.length()
+                        && Character.isLowSurrogate(input.charAt(index + 1))) {
+                    safe.append(current).append(input.charAt(++index));
                 }
             } else if (!Character.isLowSurrogate(current)
                     && !Character.isISOControl(current)) {
                 safe.append(current);
             }
         }
-        return safe.toString().trim();
+        return safe.toString();
     }
 
     public static boolean isWithinDiscordLimit(String message) {
