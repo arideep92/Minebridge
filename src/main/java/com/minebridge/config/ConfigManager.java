@@ -16,7 +16,6 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -24,7 +23,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Pattern;
 
 public final class ConfigManager {
 
@@ -35,34 +33,28 @@ public final class ConfigManager {
             "messages.player-leave",
             "messages.server-status",
             "messages.player-list");
+    private static final List<String> OPTIONAL_MESSAGE_KEYS = List.of(
+            "messages.minecraft-to-discord-webhook",
+            "messages.player-first-join");
     private static final Map<String, Set<String>> MESSAGE_PLACEHOLDERS = Map.of(
-            "messages.minecraft-to-discord",
-            Set.of("player", "nickname", "display_name", "message", "timestamp", "server", "prefix", "suffix", "world", "world_alias", "uuid"),
-            "messages.discord-to-minecraft",
-            Set.of("player", "display_name", "username", "nickname", "channel", "message", "timestamp", "server", "prefix", "suffix"),
-            "messages.player-join", Set.of("player", "nickname", "display_name", "timestamp", "server", "prefix", "suffix", "world", "world_alias"),
-            "messages.player-leave", Set.of("player", "nickname", "display_name", "timestamp", "server", "prefix", "suffix", "world", "world_alias"),
-            "messages.server-status", Set.of("online", "max", "server"),
-            "messages.player-list", Set.of("online", "max", "players", "server"));
+            "messages.minecraft-to-discord", ConfigValidator.PLACEHOLDERS_MC_TO_DISCORD,
+            "messages.minecraft-to-discord-webhook", ConfigValidator.PLACEHOLDERS_MC_TO_DISCORD,
+            "messages.discord-to-minecraft", ConfigValidator.PLACEHOLDERS_DISCORD_TO_MC,
+            "messages.player-join", ConfigValidator.PLACEHOLDERS_PLAYER_JOIN_LEAVE,
+            "messages.player-leave", ConfigValidator.PLACEHOLDERS_PLAYER_JOIN_LEAVE,
+            "messages.player-first-join", ConfigValidator.PLACEHOLDERS_PLAYER_JOIN_LEAVE,
+            "messages.server-status", ConfigValidator.PLACEHOLDERS_SERVER_STATUS,
+            "messages.player-list", ConfigValidator.PLACEHOLDERS_PLAYER_LIST);
     private static final int MAX_TEMPLATE_LENGTH = 2000;
-    private static final Pattern SNOWFLAKE_PATTERN = Pattern.compile("^[0-9]{17,20}$");
-    private static final Pattern DISCORD_WEBHOOK_URL_PATTERN = Pattern.compile(
-            "^https://(discord\\.com|discordapp\\.com|canary\\.discord\\.com|ptb\\.discord\\.com)/api/webhooks/([0-9]{17,20})/([A-Za-z0-9_-]+)(?:\\?.*)?$");
-    private static final BigInteger MAX_UNSIGNED_64_BIT = new BigInteger("18446744073709551615");
     private static final Map<String, String> SAFE_MESSAGES = Map.of(
             "messages.minecraft-to-discord", "{prefix}{player}{suffix} » {message}",
             "messages.minecraft-to-discord-webhook", "{message}",
             "messages.discord-to-minecraft", "&8[&bDiscord&8] &7{player}&8: &f{message}",
             "messages.player-join", "🟢 **{player}** joined the server.",
             "messages.player-leave", "🔴 **{player}** left the server.",
+            "messages.player-first-join", "🌟 Welcome **{player}** to the server for the first time!",
             "messages.server-status", "&7Server &8| &a{online}&7/&f{max} players online",
             "messages.player-list", "&7Online players (&f{online}&7/&f{max}&7): {players}");
-    private static final Set<String> DEATH_PLACEHOLDERS =
-            Set.of("victim", "killer", "cause", "category", "server", "prefix");
-    private static final Set<String> DEATH_EMBED_PLACEHOLDERS =
-            Set.of("victim", "killer", "cause", "category", "message", "server", "prefix");
-    private static final Set<String> ACHIEVEMENT_PLACEHOLDERS =
-            Set.of("player", "title", "description", "category", "challenge", "server", "prefix");
     private static final Map<String, String> DEFAULT_ACHIEVEMENT_MESSAGES = Map.of(
             "normal", "&a✦ {player} has made the advancement [{title}]!",
             "challenge", "&6🏆 {player} has completed the challenge [{title}]!");
@@ -208,6 +200,17 @@ public final class ConfigManager {
         }
     }
 
+    public record IntegrationsSettings(
+            boolean luckPerms,
+            boolean vault,
+            boolean essentials,
+            boolean multiverse,
+            boolean placeholderApi) {
+        public static IntegrationsSettings defaultSettings() {
+            return new IntegrationsSettings(true, true, true, true, true);
+        }
+    }
+
     public record Settings(
             IntegrationMode mode,
             String botToken,
@@ -228,7 +231,10 @@ public final class ConfigManager {
             HybridSettings hybrid,
             ChatFormattingSettings chatFormatting,
             NotificationSettings notifications,
-            StartupSettings startup) {
+            StartupSettings startup,
+            boolean deathsEnabled,
+            boolean advancementsEnabled,
+            IntegrationsSettings integrations) {
         public Settings {
             mode = mode == null ? IntegrationMode.BOT : mode;
             messages = Map.copyOf(messages);
@@ -240,6 +246,36 @@ public final class ConfigManager {
             chatFormatting = chatFormatting == null ? defaultChatFormattingSettings() : chatFormatting;
             notifications = notifications == null ? NotificationSettings.defaultSettings() : notifications;
             startup = startup == null ? StartupSettings.defaultSettings() : startup;
+            integrations = integrations == null ? IntegrationsSettings.defaultSettings() : integrations;
+        }
+
+        public Settings(
+                IntegrationMode mode,
+                String botToken,
+                String channelId,
+                boolean chatEnabled,
+                boolean eventsEnabled,
+                Map<String, String> messages,
+                boolean serverStatusEnabled,
+                boolean playerListEnabled,
+                DeathSettings deathMessages,
+                AchievementSettings achievements,
+                DiscordEventsSettings discordEvents,
+                WebhookSettings webhook,
+                String serverName,
+                EmbedFooterSettings embedFooter,
+                boolean updateCheckerEnabled,
+                CrossWorldSettings crossWorld,
+                HybridSettings hybrid,
+                ChatFormattingSettings chatFormatting,
+                NotificationSettings notifications,
+                StartupSettings startup) {
+            this(mode, botToken, channelId, chatEnabled, eventsEnabled,
+                    messages, serverStatusEnabled, playerListEnabled,
+                    deathMessages, achievements, discordEvents,
+                    webhook, serverName, embedFooter, updateCheckerEnabled, crossWorld, hybrid,
+                    chatFormatting, notifications, startup,
+                    true, true, IntegrationsSettings.defaultSettings());
         }
 
         public Settings(
@@ -476,7 +512,55 @@ public final class ConfigManager {
             boolean serverEventsEnabled,
             String serverEventsChannelId,
             boolean serverStartEnabled,
-            boolean serverStopEnabled) {
+            boolean serverStopEnabled,
+            boolean playerEmbedsEnabled) {
+
+        public DiscordEventsSettings(
+                boolean enabled,
+                boolean embedsEnabled,
+                String footer,
+                boolean playerEventsEnabled,
+                String playerEventsChannelId,
+                boolean joinEnabled,
+                boolean leaveEnabled,
+                boolean firstJoinEnabled,
+                boolean achievementsEnabled,
+                String achievementsChannelId,
+                Map<String, Boolean> achievementCategories,
+                boolean challengesEnabled,
+                boolean deathsEnabled,
+                String deathsChannelId,
+                boolean playerKillsEnabled,
+                boolean mobKillsEnabled,
+                boolean environmentalDeathsEnabled,
+                boolean serverEventsEnabled,
+                String serverEventsChannelId,
+                boolean serverStartEnabled,
+                boolean serverStopEnabled) {
+            this(
+                    enabled,
+                    embedsEnabled,
+                    footer,
+                    playerEventsEnabled,
+                    playerEventsChannelId,
+                    joinEnabled,
+                    leaveEnabled,
+                    firstJoinEnabled,
+                    achievementsEnabled,
+                    achievementsChannelId,
+                    achievementCategories,
+                    challengesEnabled,
+                    deathsEnabled,
+                    deathsChannelId,
+                    playerKillsEnabled,
+                    mobKillsEnabled,
+                    environmentalDeathsEnabled,
+                    serverEventsEnabled,
+                    serverEventsChannelId,
+                    serverStartEnabled,
+                    serverStopEnabled,
+                    embedsEnabled);
+        }
 
         public DiscordEventsSettings(
                 boolean enabled,
@@ -517,7 +601,8 @@ public final class ConfigManager {
                     false,
                     "",
                     true,
-                    true);
+                    true,
+                    embedsEnabled);
         }
 
         public DiscordEventsSettings {
@@ -733,6 +818,8 @@ public final class ConfigManager {
         boolean joinLeave = eventsEnabled == null || eventsEnabled;
         boolean serverStatus = serverStatusEnabled == null || serverStatusEnabled;
         boolean playerList = playerListEnabled == null || playerListEnabled;
+        boolean deathsFeature = readBoolean(config, "features.deaths", true, errors);
+        boolean advancementsFeature = readBoolean(config, "features.advancements", true, errors);
 
         // 4. Server name & update checker
         String serverName = readStringOrDefault(config, "server.name", "Minecraft Server", errors);
@@ -746,22 +833,25 @@ public final class ConfigManager {
         // 5. Messages
         Map<String, String> messageMap = new HashMap<>();
         Map<String, Object> messageValues = new HashMap<>();
-        for (String legacyKey : MESSAGE_KEYS) {
+        List<String> allMessageKeys = new ArrayList<>(MESSAGE_KEYS.size() + OPTIONAL_MESSAGE_KEYS.size());
+        allMessageKeys.addAll(MESSAGE_KEYS);
+        allMessageKeys.addAll(OPTIONAL_MESSAGE_KEYS);
+        for (String legacyKey : allMessageKeys) {
             String modularKey = legacyToModularMessageKey(legacyKey);
             Object value = null;
             Object modVal = messages.get(modularKey);
-            if (modVal instanceof String) {
+            if (modVal != null && !(modVal instanceof ConfigurationSection)) {
                 value = modVal;
             }
             if (value == null) {
                 Object legVal = messages.get(legacyKey);
-                if (legVal instanceof String) {
+                if (legVal != null && !(legVal instanceof ConfigurationSection)) {
                     value = legVal;
                 }
             }
             if (value == null && config != messages) {
                 Object configVal = config.get(legacyKey);
-                if (configVal instanceof String) {
+                if (configVal != null && !(configVal instanceof ConfigurationSection)) {
                     value = configVal;
                 }
             }
@@ -786,15 +876,18 @@ public final class ConfigManager {
         HybridSettings hybrid = readHybridSettingsModular(advanced, config, errors);
         EmbedFooterSettings embedFooter = readEmbedFooterSettingsModular(advanced, config, discordEvents.footer(), errors);
 
-        // 8. Cross world & Chat formatting
+        // 8. Cross world, Chat formatting, & Integrations
         CrossWorldSettings crossWorld = readCrossWorldSettingsModular(advanced, config);
         ChatFormattingSettings chatFormatting = readChatFormattingSettingsModular(advanced, config, errors);
+        IntegrationsSettings integrations = readIntegrationsSettingsModular(advanced, config, errors);
 
         // 9. Validation
         String token = resolveBotToken(environmentToken, configuredToken);
         boolean requireChannelId = requiresDiscordChannel(
                 chatRelay,
                 joinLeave,
+                deathsFeature,
+                advancementsFeature,
                 deathMessages,
                 achievements,
                 discordEvents);
@@ -826,11 +919,24 @@ public final class ConfigManager {
                 hybrid,
                 chatFormatting,
                 notifications,
-                startup
+                startup,
+                deathsFeature,
+                advancementsFeature,
+                integrations
         );
 
         Settings parsedSettings = parsedSnapshot.toSettings();
         return new Candidate(parsedSettings, parsedSnapshot, errors.isEmpty() ? List.of() : List.copyOf(errors));
+    }
+
+    private static IntegrationsSettings readIntegrationsSettingsModular(
+            ConfigurationSection advanced, ConfigurationSection config, List<String> errors) {
+        boolean luckPerms = readBooleanFromSections(advanced, config, "integrations.luckperms.enabled", true, errors);
+        boolean vault = readBooleanFromSections(advanced, config, "integrations.vault.enabled", true, errors);
+        boolean essentials = readBooleanFromSections(advanced, config, "integrations.essentials.enabled", true, errors);
+        boolean multiverse = readBooleanFromSections(advanced, config, "integrations.multiverse.enabled", true, errors);
+        boolean placeholderApi = readBooleanFromSections(advanced, config, "integrations.placeholderapi.enabled", true, errors);
+        return new IntegrationsSettings(luckPerms, vault, essentials, multiverse, placeholderApi);
     }
 
     private static String legacyToModularMessageKey(String legacyKey) {
@@ -840,6 +946,7 @@ public final class ConfigManager {
             case "messages.discord-to-minecraft" -> "chat.discord-to-minecraft";
             case "messages.player-join" -> "player.join";
             case "messages.player-leave" -> "player.leave";
+            case "messages.player-first-join" -> "player.first-join";
             case "messages.server-status" -> "player.server-status";
             case "messages.player-list" -> "player.player-list";
             default -> legacyKey;
@@ -1029,7 +1136,10 @@ public final class ConfigManager {
             ConfigurationSection config,
             List<String> errors) {
         boolean hasLegacyDiscordEvents = config != null && config.contains("discord-events");
-        boolean hasModularEvents = events.contains("player-events") || events.contains("server-events");
+        boolean hasModularEvents = events.contains("player-events")
+                || events.contains("deaths")
+                || events.contains("advancements")
+                || events.contains("server-events");
 
         if (hasLegacyDiscordEvents && !hasModularEvents) {
             Object sectionValue = config.get("discord-events");
@@ -1066,12 +1176,20 @@ public final class ConfigManager {
             }
         }
 
-        boolean enabled = readBooleanFrom(events, "player-events.enabled",
-                config != null ? "discord-events.enabled" : null, true, errors);
-        boolean embedsEnabled = readBooleanFrom(events, "player-events.embeds.enabled",
-                config != null ? "discord-events.embeds.enabled" : null, true, errors);
+        boolean enabled = (!hasModularEvents && hasLegacyDiscordEvents)
+                ? readBoolean(config, "discord-events.enabled", true, errors)
+                : (hasLegacyDiscordEvents && config.contains("discord-events.enabled")
+                        ? readBoolean(config, "discord-events.enabled", true, errors)
+                        : true);
+        boolean embedsEnabled = (!hasModularEvents && hasLegacyDiscordEvents)
+                ? readBoolean(config, "discord-events.embeds.enabled", true, errors)
+                : (hasLegacyDiscordEvents && config.contains("discord-events.embeds.enabled")
+                        ? readBoolean(config, "discord-events.embeds.enabled", true, errors)
+                        : true);
         boolean playerEventsEnabled = readBooleanFrom(events, "player-events.enabled",
                 config != null ? "discord-events.player-events.enabled" : null, true, errors);
+        boolean playerEmbedsEnabled = readBooleanFrom(events, "player-events.embeds.enabled",
+                config != null ? "discord-events.embeds.enabled" : null, embedsEnabled, errors);
         boolean joinEnabled = readBooleanFrom(events, "player-events.join",
                 config != null ? "discord-events.player-events.join" : null, true, errors);
         boolean leaveEnabled = readBooleanFrom(events, "player-events.leave",
@@ -1121,7 +1239,8 @@ public final class ConfigManager {
                 serverEventsEnabled,
                 serverEventsChannel,
                 serverStartEnabled,
-                serverStopEnabled);
+                serverStopEnabled,
+                playerEmbedsEnabled);
     }
 
     private static CrossWorldSettings readCrossWorldSettingsModular(
@@ -1310,18 +1429,27 @@ public final class ConfigManager {
     public static List<String> validateMessageTemplates(Map<String, ?> messages) {
         List<String> errors = new ArrayList<>();
         for (String key : MESSAGE_KEYS) {
-            Object value = messages.get(key);
-            if (!(value instanceof String stringValue)) {
-                errors.add(key + " must be a string.");
-            } else if (stringValue.isBlank()) {
-                errors.add(key + " must not be empty.");
-            } else if (stringValue.length() > MAX_TEMPLATE_LENGTH) {
-                errors.add(key + " exceeds the 2000-character message limit.");
-            } else {
-                validateTemplatePlaceholders(key, stringValue, errors);
+            validateSingleMessageTemplate(key, messages.get(key), errors);
+        }
+        for (String key : OPTIONAL_MESSAGE_KEYS) {
+            if (messages != null && messages.containsKey(key)) {
+                validateSingleMessageTemplate(key, messages.get(key), errors);
             }
         }
         return List.copyOf(errors);
+    }
+
+    private static void validateSingleMessageTemplate(
+            String key, Object value, List<String> errors) {
+        if (!(value instanceof String stringValue)) {
+            errors.add(key + " must be a string.");
+        } else if (stringValue.isBlank()) {
+            errors.add(key + " must not be empty.");
+        } else if (stringValue.length() > MAX_TEMPLATE_LENGTH) {
+            errors.add(key + " exceeds the 2000-character message limit.");
+        } else {
+            validateTemplatePlaceholders(key, stringValue, errors);
+        }
     }
 
     public static List<String> validateDeathMessageTemplates(Map<String, ?> templates) {
@@ -1330,20 +1458,20 @@ public final class ConfigManager {
             validateDeathTemplate(
                     "death-messages.messages." + category.key(),
                     templates.get(category.key()),
-                    DEATH_PLACEHOLDERS,
+                    ConfigValidator.PLACEHOLDERS_DEATH,
                     2000,
                     errors);
         }
         validateDeathTemplate(
                 "death-messages.discord.title",
                 templates.get("discord.title"),
-                DEATH_EMBED_PLACEHOLDERS,
+                ConfigValidator.PLACEHOLDERS_DEATH_EMBED,
                 256,
                 errors);
         validateDeathTemplate(
                 "death-messages.discord.description",
                 templates.get("discord.description"),
-                DEATH_EMBED_PLACEHOLDERS,
+                ConfigValidator.PLACEHOLDERS_DEATH_EMBED,
                 4096,
                 errors);
         return List.copyOf(errors);
@@ -1354,37 +1482,37 @@ public final class ConfigManager {
         validateDeathTemplate(
                 "achievements.messages.normal",
                 templates.get("normal"),
-                ACHIEVEMENT_PLACEHOLDERS,
+                ConfigValidator.PLACEHOLDERS_ACHIEVEMENT,
                 2000,
                 errors);
         validateDeathTemplate(
                 "achievements.messages.challenge",
                 templates.get("challenge"),
-                ACHIEVEMENT_PLACEHOLDERS,
+                ConfigValidator.PLACEHOLDERS_ACHIEVEMENT,
                 2000,
                 errors);
         validateDeathTemplate(
                 "achievements.discord.title",
                 templates.get("discord.title"),
-                ACHIEVEMENT_PLACEHOLDERS,
+                ConfigValidator.PLACEHOLDERS_ACHIEVEMENT,
                 256,
                 errors);
         validateDeathTemplate(
                 "achievements.discord.challenge-title",
                 templates.get("discord.challenge-title"),
-                ACHIEVEMENT_PLACEHOLDERS,
+                ConfigValidator.PLACEHOLDERS_ACHIEVEMENT,
                 256,
                 errors);
         validateDeathTemplate(
                 "achievements.discord.description",
                 templates.get("discord.description"),
-                ACHIEVEMENT_PLACEHOLDERS,
+                ConfigValidator.PLACEHOLDERS_ACHIEVEMENT,
                 4096,
                 errors);
         validateDeathTemplate(
                 "achievements.discord.challenge-description",
                 templates.get("discord.challenge-description"),
-                ACHIEVEMENT_PLACEHOLDERS,
+                ConfigValidator.PLACEHOLDERS_ACHIEVEMENT,
                 4096,
                 errors);
         return List.copyOf(errors);
@@ -1458,11 +1586,11 @@ public final class ConfigManager {
             errors.add(path + " must be a six-digit hex color string.");
             return defaultColor;
         }
-        String normalized = stringValue.startsWith("#") ? stringValue.substring(1) : stringValue;
-        if (!normalized.matches("^[0-9a-fA-F]{6}$")) {
+        if (!ConfigValidator.HEX_COLOR_PATTERN.matcher(stringValue).matches()) {
             errors.add(path + " must be a six-digit hex color string.");
             return defaultColor;
         }
+        String normalized = stringValue.startsWith("#") ? stringValue.substring(1) : stringValue;
         try {
             return Integer.parseInt(normalized, 16);
         } catch (NumberFormatException ignored) {
@@ -1577,6 +1705,8 @@ public final class ConfigManager {
         return requiresDiscordChannel(
                 settings.chatEnabled(),
                 settings.eventsEnabled(),
+                settings.deathsEnabled(),
+                settings.advancementsEnabled(),
                 settings.deathMessages(),
                 settings.achievements(),
                 settings.discordEvents());
@@ -1585,13 +1715,15 @@ public final class ConfigManager {
     private static boolean requiresDiscordChannel(
             boolean chatEnabled,
             boolean eventsEnabled,
+            boolean deathsFeatureEnabled,
+            boolean advancementsFeatureEnabled,
             DeathSettings deathMessages,
             AchievementSettings achievements,
             DiscordEventsSettings discordEvents) {
         if (chatEnabled) {
             return true;
         }
-        if (discordEvents == null || !discordEvents.enabled() || !discordEvents.embedsEnabled()) {
+        if (discordEvents == null || !discordEvents.enabled()) {
             return false;
         }
         boolean playerEventsEnabled = eventsEnabled
@@ -1602,7 +1734,11 @@ public final class ConfigManager {
         if (playerEventsEnabled) {
             return true;
         }
-        boolean deathNotificationsEnabled = deathMessages != null
+        if (!discordEvents.embedsEnabled()) {
+            return false;
+        }
+        boolean deathNotificationsEnabled = deathsFeatureEnabled
+                && deathMessages != null
                 && deathMessages.enabled()
                 && deathMessages.discordEnabled()
                 && discordEvents.deathsEnabled()
@@ -1612,7 +1748,8 @@ public final class ConfigManager {
         if (deathNotificationsEnabled) {
             return true;
         }
-        return achievements != null
+        return advancementsFeatureEnabled
+                && achievements != null
                 && achievements.enabled()
                 && achievements.discordEnabled()
                 && discordEvents.achievementsEnabled();
@@ -1626,7 +1763,7 @@ public final class ConfigManager {
         if (url == null || url.isBlank()) {
             return "";
         }
-        var matcher = DISCORD_WEBHOOK_URL_PATTERN.matcher(url.trim());
+        var matcher = ConfigValidator.DISCORD_WEBHOOK_URL_PATTERN.matcher(url.trim());
         if (matcher.matches()) {
             String host = matcher.group(1);
             String id = matcher.group(2);
@@ -1643,50 +1780,47 @@ public final class ConfigManager {
             WebhookSettings webhook) {
         List<String> errors = new ArrayList<>();
         if (mode == null || mode == IntegrationMode.BOT) {
-            if (!isValidBotToken(token)) {
-                errors.add(
-                        "Discord bot token is missing or invalid; set MINEBRIDGE_BOT_TOKEN "
-                                + "or discord.bot-token.");
-            }
-            boolean channelProvided = channelId != null && !channelId.isBlank();
-            if (requireChannelId ? !isValidChannelId(channelId)
-                    : (channelProvided && !isValidChannelId(channelId))) {
-                errors.add(
-                        "Discord channel ID is missing or invalid; set discord.channel-id "
-                                + "to the configured text channel's 17-20 digit ID.");
-            }
+            validateBotCredentials(token, channelId, requireChannelId, errors);
         } else if (mode == IntegrationMode.WEBHOOK) {
-            String url = webhook != null ? webhook.url() : "";
-            if (url == null || url.isBlank()) {
-                errors.add("discord.webhook.url is required when discord.mode is WEBHOOK.");
-            } else if (!isValidWebhookUrl(url)) {
-                errors.add(
-                        "discord.webhook.url must be a valid HTTPS Discord webhook URL "
-                                + "(e.g. https://discord.com/api/webhooks/ID/TOKEN).");
-            }
+            validateWebhookDestination(IntegrationMode.WEBHOOK, webhook, errors);
         } else if (mode == IntegrationMode.HYBRID) {
-            if (!isValidBotToken(token)) {
-                errors.add(
-                        "Discord bot token is missing or invalid; set MINEBRIDGE_BOT_TOKEN "
-                                + "or discord.bot-token.");
-            }
-            boolean channelProvided = channelId != null && !channelId.isBlank();
-            if (requireChannelId ? !isValidChannelId(channelId)
-                    : (channelProvided && !isValidChannelId(channelId))) {
-                errors.add(
-                        "Discord channel ID is missing or invalid; set discord.channel-id "
-                                + "to the configured text channel's 17-20 digit ID.");
-            }
-            String url = webhook != null ? webhook.url() : "";
-            if (url == null || url.isBlank()) {
-                errors.add("discord.webhook.url is required when discord.mode is HYBRID.");
-            } else if (!isValidWebhookUrl(url)) {
-                errors.add(
-                        "discord.webhook.url must be a valid HTTPS Discord webhook URL "
-                                + "(e.g. https://discord.com/api/webhooks/ID/TOKEN).");
-            }
+            validateBotCredentials(token, channelId, requireChannelId, errors);
+            validateWebhookDestination(IntegrationMode.HYBRID, webhook, errors);
         }
         return List.copyOf(errors);
+    }
+
+    private static void validateBotCredentials(
+            String token,
+            String channelId,
+            boolean requireChannelId,
+            List<String> errors) {
+        if (!isValidBotToken(token)) {
+            errors.add(
+                    "Discord bot token is missing or invalid; set MINEBRIDGE_BOT_TOKEN "
+                            + "or discord.bot-token.");
+        }
+        boolean channelProvided = channelId != null && !channelId.isBlank();
+        if (requireChannelId ? !isValidChannelId(channelId)
+                : (channelProvided && !isValidChannelId(channelId))) {
+            errors.add(
+                    "Discord channel ID is missing or invalid; set discord.channel-id "
+                            + "to the configured text channel's 17-20 digit ID.");
+        }
+    }
+
+    private static void validateWebhookDestination(
+            IntegrationMode mode,
+            WebhookSettings webhook,
+            List<String> errors) {
+        String url = webhook != null ? webhook.url() : "";
+        if (url == null || url.isBlank()) {
+            errors.add("discord.webhook.url is required when discord.mode is " + mode.name() + ".");
+        } else if (!isValidWebhookUrl(url)) {
+            errors.add(
+                    "discord.webhook.url must be a valid HTTPS Discord webhook URL "
+                            + "(e.g. https://discord.com/api/webhooks/ID/TOKEN).");
+        }
     }
 
     public static List<String> validateConfiguration(String token, String channelId) {
@@ -1745,6 +1879,20 @@ public final class ConfigManager {
 
     public boolean eventsEnabled() {
         return settings != null && settings.eventsEnabled();
+    }
+
+    public boolean deathsEnabled() {
+        return settings == null || settings.deathsEnabled();
+    }
+
+    public boolean advancementsEnabled() {
+        return settings == null || settings.advancementsEnabled();
+    }
+
+    public IntegrationsSettings integrations() {
+        return settings != null && settings.integrations() != null
+                ? settings.integrations()
+                : IntegrationsSettings.defaultSettings();
     }
 
     public boolean updateCheckerEnabled() {

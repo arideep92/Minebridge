@@ -294,7 +294,7 @@ public final class UpdateChecker {
             ExecutorService executor,
             Consumer<String> infoLogger,
             Consumer<String> warningLogger) {
-        this.installedVersion = installedVersion != null ? installedVersion.trim() : "1.4.1";
+        this.installedVersion = installedVersion != null ? installedVersion.trim() : "1.4.2";
         this.enabled = enabled;
         this.infoLogger = infoLogger != null ? infoLogger : msg -> {};
         this.warningLogger = warningLogger != null ? warningLogger : msg -> {};
@@ -501,15 +501,7 @@ public final class UpdateChecker {
             return;
         }
         if (recipient.hasPermission(ADMIN_PERMISSION)) {
-            String recipientId;
-            if (recipient instanceof org.bukkit.entity.Player player && player.getUniqueId() != null) {
-                recipientId = player.getUniqueId().toString();
-            } else if (recipient.getName() != null && !recipient.getName().isBlank()) {
-                recipientId = recipient.getName();
-            } else {
-                recipientId = String.valueOf(System.identityHashCode(recipient));
-            }
-            if (!notifiedRecipients.add(recipientId)) {
+            if (!notifiedRecipients.add(recipientId(recipient))) {
                 return;
             }
             sendUpdateAvailableNotification(recipient, result);
@@ -571,15 +563,17 @@ public final class UpdateChecker {
         if (recipient == null) {
             return false;
         }
-        String recipientId;
+        return notifiedRecipients.contains(recipientId(recipient));
+    }
+
+    private static String recipientId(CommandSender recipient) {
         if (recipient instanceof org.bukkit.entity.Player player && player.getUniqueId() != null) {
-            recipientId = player.getUniqueId().toString();
-        } else if (recipient.getName() != null && !recipient.getName().isBlank()) {
-            recipientId = recipient.getName();
-        } else {
-            recipientId = String.valueOf(System.identityHashCode(recipient));
+            return player.getUniqueId().toString();
         }
-        return notifiedRecipients.contains(recipientId);
+        if (recipient.getName() != null && !recipient.getName().isBlank()) {
+            return recipient.getName();
+        }
+        return String.valueOf(System.identityHashCode(recipient));
     }
 
     /**
@@ -602,6 +596,7 @@ public final class UpdateChecker {
             }
         }
         if (defaultClient != null) {
+            defaultClient.dispatcher().cancelAll();
             defaultClient.dispatcher().executorService().shutdown();
             defaultClient.connectionPool().evictAll();
         }

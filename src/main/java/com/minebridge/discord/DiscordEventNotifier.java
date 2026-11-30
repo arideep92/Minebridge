@@ -73,6 +73,37 @@ public final class DiscordEventNotifier {
         }
     }
 
+    public void sendText(String channelId, String playerName, UUID playerUuid, String message) {
+        ConfigManager.Settings current = config != null ? config.currentSettings() : null;
+        if (current == null || message == null || message.isBlank()) {
+            return;
+        }
+        ConfigManager.DiscordEventsSettings settings = current.discordEvents();
+        if (!settings.enabled()) {
+            return;
+        }
+        boolean deliverViaWebhook = current.mode() == IntegrationMode.WEBHOOK
+                || (current.mode() == IntegrationMode.HYBRID
+                        && current.hybrid().eventDelivery() == IntegrationMode.WEBHOOK);
+        if (deliverViaWebhook) {
+            if (webhook != null) {
+                if (playerUuid != null) {
+                    String usernameTemplate = current.webhook() != null
+                            ? current.webhook().username() : "{prefix}{player}";
+                    String username = (playerName != null && !playerName.isBlank())
+                            ? RelayMessageFormatter.formatWebhookUsername(
+                                    usernameTemplate, playerName, serverName(), "")
+                            : serverName();
+                    webhook.sendPlayer(playerUuid, username, message);
+                } else {
+                    webhook.send(message);
+                }
+            }
+        } else if (discord != null) {
+            discord.sendPlainMessage(channelId, message);
+        }
+    }
+
     public void sendServerStart() {
         ConfigManager.Settings current = config != null ? config.currentSettings() : null;
         if (current == null) {
@@ -98,7 +129,16 @@ public final class DiscordEventNotifier {
         }
         String channelId = settings.serverEventsChannelId().isBlank()
                 ? current.channelId() : settings.serverEventsChannelId();
-        send(channelId, DiscordEmbedFactory.serverStopped(serverName(), footerIconUrl()));
+        MessageEmbed embed = DiscordEmbedFactory.serverStopped(serverName(), footerIconUrl());
+        boolean deliverViaWebhook = current.mode() == IntegrationMode.WEBHOOK
+                || (current.mode() == IntegrationMode.HYBRID
+                        && current.hybrid().eventDelivery() == IntegrationMode.WEBHOOK);
+        if (deliverViaWebhook) {
+            send(channelId, embed);
+        } else if (settings.enabled() && settings.embedsEnabled() && discord != null) {
+            discord.sendEventEmbedSync(
+                    channelId, embed, DiscordService.DEFAULT_SHUTDOWN_EMBED_TIMEOUT_MS);
+        }
     }
 
     public String footer() {
@@ -109,7 +149,7 @@ public final class DiscordEventNotifier {
         String text = current.embedFooter() != null && !current.embedFooter().text().isBlank()
                 ? current.embedFooter().text()
                 : current.discordEvents().footer();
-        if (text == null || text.isBlank() || DiscordEmbedFactory.DEFAULT_FOOTER.equals(text) || "MineBridge | Minecraft Events".equals(text)) {
+        if (DiscordEmbedFactory.isDefaultFooter(text)) {
             return "";
         }
         String serverName = current.serverName() != null && !current.serverName().isBlank()

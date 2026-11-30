@@ -11,11 +11,13 @@ import net.dv8tion.jda.api.utils.messages.MessageCreateData;
 import java.awt.Color;
 import java.time.Instant;
 import java.util.List;
+import java.util.regex.Pattern;
 
 public final class DiscordEmbedFactory {
 
     public static final String DEFAULT_FOOTER = "";
     public static final String DEFAULT_AVATAR_URL = "https://mc-heads.net/avatar/{player}/100";
+    private static final Pattern PLAYER_NAME_SANITIZE_PATTERN = Pattern.compile("[^a-zA-Z0-9_]");
 
     // Minimalistic, subtle notification colors
     public static final int JOIN_COLOR = 0x43B581;           // Subtle Emerald Green
@@ -31,9 +33,17 @@ public final class DiscordEmbedFactory {
     }
 
     public static String playerAvatarUrl(String player) {
-        String sanitized = (player != null) ? player.replaceAll("[^a-zA-Z0-9_]", "") : "";
+        String sanitized = (player != null)
+                ? PLAYER_NAME_SANITIZE_PATTERN.matcher(player).replaceAll("") : "";
         String safeName = !sanitized.isBlank() ? sanitized : "Steve";
         return "https://mc-heads.net/avatar/" + safeName + "/64";
+    }
+
+    public static boolean isDefaultFooter(String footer) {
+        return footer == null
+                || footer.isBlank()
+                || DEFAULT_FOOTER.equals(footer)
+                || "MineBridge | Minecraft Events".equals(footer);
     }
 
     public static int categoryColor(AdvancementCategory category, boolean challenge) {
@@ -69,10 +79,7 @@ public final class DiscordEmbedFactory {
                 .setAuthor(authorName, null, avatarUrl)
                 .setColor(new Color(color & 0xFFFFFF));
 
-        if (firstJoin && description != null && !description.isBlank()
-                && !description.equals(safePlayer + " joined the server.")
-                && !description.equals(safePlayer + " joined for the first time!")
-                && !description.equals(safePlayer + " joined the Minecraft server.")) {
+        if (!isDefaultJoinDescription(safePlayer, player, description, firstJoin)) {
             builder.setDescription(limit(safe(description), 2048));
         }
 
@@ -93,8 +100,50 @@ public final class DiscordEmbedFactory {
                 .setAuthor(safePlayer + " left the server", null, avatarUrl)
                 .setColor(new Color(LEAVE_COLOR & 0xFFFFFF));
 
+        if (!isDefaultLeaveDescription(safePlayer, player, description)) {
+            builder.setDescription(limit(safe(description), 2048));
+        }
+
         applyFooter(builder, footer, footerIconUrl);
         return builder.build();
+    }
+
+    private static boolean isDefaultJoinDescription(
+            String safePlayer, String rawPlayer, String description, boolean firstJoin) {
+        if (description == null || description.isBlank()) {
+            return true;
+        }
+        String trimmed = description.trim();
+        String raw = rawPlayer != null && !rawPlayer.isBlank() ? rawPlayer : "Player";
+        if (firstJoin) {
+            return trimmed.equals(safePlayer + " joined the server.")
+                    || trimmed.equals(safePlayer + " joined for the first time!")
+                    || trimmed.equals(safePlayer + " joined the Minecraft server.")
+                    || trimmed.equals(raw + " joined for the first time!");
+        }
+        return "has joined".equalsIgnoreCase(trimmed)
+                || trimmed.equals(safePlayer + " joined the server.")
+                || trimmed.equals(safePlayer + " joined the Minecraft server.")
+                || trimmed.equals("**" + safePlayer + "** joined the server.")
+                || trimmed.equals("🟢 **" + safePlayer + "** joined the server.")
+                || trimmed.equals(raw + " joined the server.")
+                || trimmed.equals("🟢 **" + raw + "** joined the server.");
+    }
+
+    private static boolean isDefaultLeaveDescription(
+            String safePlayer, String rawPlayer, String description) {
+        if (description == null || description.isBlank()) {
+            return true;
+        }
+        String trimmed = description.trim();
+        String raw = rawPlayer != null && !rawPlayer.isBlank() ? rawPlayer : "Player";
+        return "has left".equalsIgnoreCase(trimmed)
+                || trimmed.equals(safePlayer + " left the server.")
+                || trimmed.equals(safePlayer + " left the Minecraft server.")
+                || trimmed.equals("**" + safePlayer + "** left the server.")
+                || trimmed.equals("🔴 **" + safePlayer + "** left the server.")
+                || trimmed.equals(raw + " left the server.")
+                || trimmed.equals("🔴 **" + raw + "** left the server.");
     }
 
     public static MessageEmbed advancement(
@@ -238,8 +287,7 @@ public final class DiscordEmbedFactory {
     }
 
     public static MessageEmbed serverStarted(String footer, String footerIconUrl) {
-        String serverName = (footer != null && !footer.isBlank() && !DEFAULT_FOOTER.equals(footer) && !"MineBridge | Minecraft Events".equals(footer))
-                ? footer : "Minecraft Server";
+        String serverName = !isDefaultFooter(footer) ? footer : "Minecraft Server";
         EmbedBuilder builder = new EmbedBuilder()
                 .setAuthor(serverName, null, (footerIconUrl != null && !footerIconUrl.isBlank()) ? footerIconUrl.trim() : null)
                 .setDescription("Server is online")
@@ -248,8 +296,7 @@ public final class DiscordEmbedFactory {
     }
 
     public static MessageEmbed serverStopped(String footer, String footerIconUrl) {
-        String serverName = (footer != null && !footer.isBlank() && !DEFAULT_FOOTER.equals(footer) && !"MineBridge | Minecraft Events".equals(footer))
-                ? footer : "Minecraft Server";
+        String serverName = !isDefaultFooter(footer) ? footer : "Minecraft Server";
         EmbedBuilder builder = new EmbedBuilder()
                 .setAuthor(serverName, null, (footerIconUrl != null && !footerIconUrl.isBlank()) ? footerIconUrl.trim() : null)
                 .setDescription("Server is offline")
@@ -292,7 +339,7 @@ public final class DiscordEmbedFactory {
     }
 
     private static void applyFooter(EmbedBuilder builder, String footer, String footerIconUrl) {
-        if (footer == null || footer.isBlank() || DEFAULT_FOOTER.equals(footer) || "MineBridge | Minecraft Events".equals(footer)) {
+        if (isDefaultFooter(footer)) {
             return;
         }
         String safeFooter = limit(safe(footer), 512);

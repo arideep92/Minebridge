@@ -25,6 +25,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 public final class MineBridgePlugin extends JavaPlugin {
@@ -52,7 +53,7 @@ public final class MineBridgePlugin extends JavaPlugin {
             getLogger().warning("Could not pre-load configuration: " + t.getMessage());
         }
 
-        chatMetadataService = new ChatMetadataService(msg -> getLogger().warning(msg));
+        chatMetadataService = new ChatMetadataService(configManager, msg -> getLogger().warning(msg));
         luckPermsHook = chatMetadataService.getLuckPermsHook();
 
         boolean bannerEnabled = (initialCandidate != null && initialCandidate.settings() != null && initialCandidate.settings().startup() != null)
@@ -72,11 +73,17 @@ public final class MineBridgePlugin extends JavaPlugin {
                     true);
         }
 
+        final AtomicReference<ConfigManager.Candidate> initialCandidateRef =
+                new AtomicReference<>(initialCandidate);
         lifecycleManager = new LifecycleManager(
                 configManager,
+                () -> {
+                    ConfigManager.Candidate preloaded = initialCandidateRef.getAndSet(null);
+                    return preloaded != null ? preloaded : configManager.loadCandidate();
+                },
                 chatMetadataService,
                 cfg -> new DiscordService(this, cfg),
-                cfg -> new WebhookService(cfg),
+                cfg -> createWebhookService(cfg, getLogger()),
                 task -> {
                     try {
                         getServer().getScheduler().runTaskAsynchronously(this, task);
@@ -170,7 +177,7 @@ public final class MineBridgePlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(chatListener, this);
         PaperChatBridge.registerIfAvailable(this, chatListener);
         getServer().getPluginManager().registerEvents(
-                new PlayerEventListener(eventNotifier, configManager, updateChecker), this);
+                new PlayerEventListener(eventNotifier, configManager, updateChecker, chatMetadataService), this);
         getServer().getPluginManager().registerEvents(
                 new DeathListener(new DeathMessageManager(this, configManager, eventNotifier)),
                 this);
@@ -272,11 +279,25 @@ public final class MineBridgePlugin extends JavaPlugin {
     }
 
     public LuckPermsHook getLuckPermsHook() {
-        return luckPermsHook;
+        return chatMetadataService != null ? chatMetadataService.getLuckPermsHook() : luckPermsHook;
     }
 
     public ChatMetadataService getChatMetadataService() {
         return chatMetadataService;
+    }
+
+    static WebhookService createWebhookService(
+            ConfigManager config, java.util.logging.Logger logger) {
+        return createWebhookService(config, null, logger);
+    }
+
+    static WebhookService createWebhookService(
+            ConfigManager config,
+            okhttp3.Call.Factory callFactory,
+            java.util.logging.Logger logger) {
+        Consumer<String> info = logger != null ? logger::info : null;
+        Consumer<String> warn = logger != null ? logger::warning : null;
+        return new WebhookService(config, callFactory, info, warn, null);
     }
 
     public UpdateChecker getUpdateChecker() {

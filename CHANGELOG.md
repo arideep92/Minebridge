@@ -5,6 +5,46 @@ versioning: breaking configuration or command changes require a major release;
 backward-compatible features use a minor release; compatible fixes use a patch
 release.
 
+## [1.4.2] - 2026-11-30
+
+### Fixed
+
+- **Webhook Shutdown Queue Drain (`WebhookService`)**:
+  - Fixed a shutdown ordering defect where `WebhookService.stop()` marked `stopping = true` before draining queued messages (`MB-001`).
+  - Stopping the webhook service now prevents new messages from entering, stops periodic worker execution cleanly, and drains already-queued payloads and server-stop notifications within a bounded 1.5-second timeout before closing the queue, while making repeated `stop()` calls idempotent.
+- **Production Webhook Logging (`MineBridgePlugin`)**:
+  - Wired the plugin logger (`info` and `warning`) into `WebhookService` during `onEnable()` (`MB-002`) so webhook lifecycle notices, invalid destination warnings, HTTP 4xx/5xx/429 responses, and queue-overflow diagnostics are logged without exposing webhook secrets or tokens.
+- **Webhook Mention Protection (`WebhookService`)**:
+  - Added `"allowed_mentions": {"parse": []}` to all Discord webhook JSON payloads built by `WebhookService.buildPayload()` (`MB-007`), providing server-side mention suppression parity with `BOT` mode while preserving message text, Markdown formatting, embeds, usernames, and avatars.
+- **Startup & Shutdown Server Event Ordering (`LifecycleManager`, `DiscordService`, `DiscordEventNotifier`)**:
+  - Initialized and updated `DiscordEventNotifier` and `ChatListener` before dispatching asynchronous Discord client startup in `BOT` and `HYBRID` modes so fast or synchronous startup callbacks cannot drop server-online notifications (`MB-008`).
+  - Added bounded synchronous `serverStop` embed delivery (`DiscordService.sendEventEmbedSync`) for connected `BOT`/`HYBRID` clients prior to JDA teardown without blocking when Discord is disconnected.
+- **Independent Player-Event Configuration (`ConfigManager`, `DiscordEventsPolicy`, `PlayerEventListener`)**:
+  - Isolated `player-events.enabled` and `player-events.embeds.enabled` from global event/embed flags so disabling player events or player embeds no longer suppresses deaths, advancements, or server events (`MB-003`).
+  - Added plain-text fallback delivery (`DiscordEventNotifier.sendText`, `DiscordService.sendPlainMessage`) with mention suppression when `player-events.embeds.enabled` is `false`.
+- **Feature & Optional Integration Toggle Enforcement (`ConfigManager`, `ChatMetadataService`, `DeathMessageManager`, `AdvancementAnnouncementManager`, `LifecycleManager`)**:
+  - Enforced `features.deaths` and `features.advancements` from `config.yml` alongside `integrations.*.enabled` (`luckperms`, `vault`, `essentials`, `multiverse`, `placeholderapi`) from `advanced.yml`, preserving `true` defaults for legacy configurations (`MB-004`).
+  - Replaced constructor-time cached `LuckPermsHook` status checks with dynamic lookup through `ChatMetadataService.isLuckPermsAvailable()` so enabling `integrations.luckperms.enabled` via `/minebridge reload` updates `/minebridge status` immediately.
+- **Message Template & Embed Wiring (`ConfigManager`, `PlayerEventListener`, `DiscordEmbedFactory`)**:
+  - Wired `chat.minecraft-to-discord-webhook`, `player.first-join`, and `ChatMetadataService` placeholders (`{prefix}`, `{suffix}`, `{nickname}`, `{world}`, `{world_alias}`) into player join/leave formatting (`MB-005`).
+  - Rendered customized non-default `player.join` and `player.leave` embed descriptions while keeping default join/leave embeds compact and author-only.
+- **Death & Advancement Configuration Behaviour (`DiscordDeathNotifier`, `AdvancementAnnouncementManager`)**:
+  - Honored `deaths.discord.embed: false` by routing death notifications through plain-text `DiscordEventNotifier.sendText()` (`MB-009`).
+  - Enforced `advancements.minecraft.enabled` for formatted in-game broadcasts (suppressing Paper's native advancement message when active) and skipped the default `#3498DB` color so category and challenge embed colors apply unless overridden (`MB-009`).
+- **Command Degraded-State Safety (`MineBridgeCommand`)**:
+  - Added null and state guards around configuration snapshots, server references, and reload callbacks in `onCommand()` and `onTabComplete()` so `/minebridge` fails safely in degraded or partially initialized environments.
+
+### Changed
+
+- **Startup & Reload Lifecycle Architecture (`MineBridgePlugin`, `LifecycleManager`)**:
+  - Eliminated duplicate synchronous 4-file YAML loading during `onEnable()` by reusing the pre-loaded startup configuration candidate once before falling back to fresh disk loads on `/minebridge reload`.
+  - Decomposed `LifecycleManager.reload()` mode-transition branches across `BOT`, `WEBHOOK`, and `HYBRID` modes into shared internal helpers while preserving existing transition logs and callbacks.
+- **Resource Lifecycle & Cache Cleanup (`WebhookService`, `UpdateChecker`)**:
+  - Cleared `SkinAvatarService` entries during `WebhookService.stop()`, and canceled active HTTP calls via `dispatcher().cancelAll()` before shutting down the HTTP executor in `UpdateChecker.shutdown()`.
+- **Validation, Hook & Formatting Consolidation (`ConfigManager`, `DiscordEmbedFactory`, `RelayMessageFormatter`, `SkinAvatarService`, `LuckPermsHook`, `VaultHook`, `UpdateChecker`, `DiscordToMinecraftFormatter`)**:
+  - Removed unused duplicate constants in `ConfigManager` and shared placeholder sets, regex patterns, and bot/webhook validation helpers with `ConfigValidator`.
+  - Precompiled the player-name sanitization regex and centralized default-footer detection in `DiscordEmbedFactory`, consolidated affix/control-character/cache/reflection helpers across formatting, avatar, update, and permission hooks, and documented that `formatting.discord-to-minecraft.show-attachments` operates independently while `DiscordToMinecraftFormatter.Options.showLinks` is retained unused for binary compatibility (`MB-006`).
+
 ## [1.4.1] - 2026-11-22
 
 ### Added
