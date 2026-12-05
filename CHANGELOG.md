@@ -7,7 +7,7 @@ release.
 
 ## [1.4.2] - 2026-11-30
 
-### Fixed
+### Fixed  
 
 - **Webhook Shutdown Queue Drain (`WebhookService`)**:
   - Fixed a shutdown ordering defect where `WebhookService.stop()` marked `stopping = true` before draining queued messages (`MB-001`).
