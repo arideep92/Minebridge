@@ -1,5 +1,6 @@
 package com.minebridge.lifecycle;
 
+import com.minebridge.MineBridgePlugin;
 import com.minebridge.command.MineBridgeStatus;
 import com.minebridge.config.ConfigManager;
 import com.minebridge.discord.DiscordEventNotifier;
@@ -23,6 +24,7 @@ import java.util.function.Supplier;
  */
 public final class LifecycleManager {
 
+    private final MineBridgePlugin plugin;
     private final ConfigManager configManager;
     private final Supplier<ConfigManager.Candidate> candidateSupplier;
     private final LuckPermsHook luckPermsHook;
@@ -53,6 +55,34 @@ public final class LifecycleManager {
             Consumer<String> warningLogger,
             LongSupplier uptimeSupplier) {
         this(
+                null,
+                configManager,
+                null,
+                luckPermsHook,
+                discordServiceFactory,
+                webhookServiceFactory,
+                asyncRunner,
+                botSchedulerStarter,
+                botSchedulerCanceler,
+                infoLogger,
+                warningLogger,
+                uptimeSupplier);
+    }
+
+    public LifecycleManager(
+            MineBridgePlugin plugin,
+            ConfigManager configManager,
+            LuckPermsHook luckPermsHook,
+            Function<ConfigManager, DiscordService> discordServiceFactory,
+            Function<ConfigManager, WebhookService> webhookServiceFactory,
+            Consumer<Runnable> asyncRunner,
+            Runnable botSchedulerStarter,
+            Runnable botSchedulerCanceler,
+            Consumer<String> infoLogger,
+            Consumer<String> warningLogger,
+            LongSupplier uptimeSupplier) {
+        this(
+                plugin,
                 configManager,
                 null,
                 luckPermsHook,
@@ -78,6 +108,35 @@ public final class LifecycleManager {
             Consumer<String> infoLogger,
             Consumer<String> warningLogger,
             LongSupplier uptimeSupplier) {
+        this(
+                null,
+                configManager,
+                candidateSupplier,
+                luckPermsHook,
+                discordServiceFactory,
+                webhookServiceFactory,
+                asyncRunner,
+                botSchedulerStarter,
+                botSchedulerCanceler,
+                infoLogger,
+                warningLogger,
+                uptimeSupplier);
+    }
+
+    public LifecycleManager(
+            MineBridgePlugin plugin,
+            ConfigManager configManager,
+            Supplier<ConfigManager.Candidate> candidateSupplier,
+            LuckPermsHook luckPermsHook,
+            Function<ConfigManager, DiscordService> discordServiceFactory,
+            Function<ConfigManager, WebhookService> webhookServiceFactory,
+            Consumer<Runnable> asyncRunner,
+            Runnable botSchedulerStarter,
+            Runnable botSchedulerCanceler,
+            Consumer<String> infoLogger,
+            Consumer<String> warningLogger,
+            LongSupplier uptimeSupplier) {
+        this.plugin = plugin;
         this.configManager = configManager;
         this.candidateSupplier = candidateSupplier != null
                 ? candidateSupplier
@@ -143,7 +202,7 @@ public final class LifecycleManager {
         }
 
         if (chatListener == null) {
-            chatListener = new ChatListener(null, discordService, webhookService, configManager, luckPermsHook);
+            chatListener = new ChatListener(plugin, discordService, webhookService, configManager, luckPermsHook);
         } else {
             chatListener.updateServices(discordService, webhookService);
         }

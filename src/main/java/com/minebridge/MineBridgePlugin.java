@@ -41,6 +41,7 @@ public final class MineBridgePlugin extends JavaPlugin {
         luckPermsHook = new LuckPermsHook();
 
         lifecycleManager = new LifecycleManager(
+                this,
                 configManager,
                 luckPermsHook,
                 cfg -> new DiscordService(this, cfg),
@@ -102,8 +103,11 @@ public final class MineBridgePlugin extends JavaPlugin {
                                 updateChecker.notifyAdmins(result, getServer().getOnlinePlayers());
                             }
                         });
-                    } catch (IllegalPluginAccessException | NoSuchMethodError ignored) {
-                        updateChecker.notifyAdmins(result, getServer().getOnlinePlayers());
+                    } catch (IllegalPluginAccessException ignored) {
+                        // The server is shutting down; no online notification is needed.
+                    } catch (NoSuchMethodError error) {
+                        getLogger().warning(
+                                "Could not schedule the update notification because the server scheduler API is unavailable.");
                     }
                 }
             });

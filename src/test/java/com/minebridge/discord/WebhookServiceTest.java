@@ -18,6 +18,9 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -412,5 +415,86 @@ class WebhookServiceTest {
         assertFalse(service.send("Alex", "", "Message after stop"));
         assertEquals(1, service.getOutgoingDropped());
         assertTrue(infos.stream().anyMatch(i -> i.contains("service stopped")));
+    }
+
+    @Test
+    void shutdownCancelsInflightCallWithoutWaitingForWorker() throws InterruptedException {
+        CountDownLatch requestStarted = new CountDownLatch(1);
+        CountDownLatch cancelSignal = new CountDownLatch(1);
+        AtomicBoolean canceled = new AtomicBoolean();
+        Call.Factory callFactory = request -> new Call() {
+            private volatile boolean executed;
+
+            @Override
+            public Request request() {
+                return request;
+            }
+
+            @Override
+            public Response execute() throws IOException {
+                executed = true;
+                requestStarted.countDown();
+                boolean interrupted = false;
+                while (cancelSignal.getCount() > 0) {
+                    try {
+                        cancelSignal.await();
+                    } catch (InterruptedException exception) {
+                        interrupted = true;
+                    }
+                }
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+                return createResponse(request, 204, null, Map.of());
+            }
+
+            @Override
+            public void enqueue(Callback responseCallback) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public void cancel() {
+                canceled.set(true);
+                cancelSignal.countDown();
+            }
+
+            @Override
+            public boolean isExecuted() {
+                return executed;
+            }
+
+            @Override
+            public boolean isCanceled() {
+                return canceled.get();
+            }
+
+            @Override
+            public Timeout timeout() {
+                return Timeout.NONE;
+            }
+
+            @Override
+            public Call clone() {
+                throw new UnsupportedOperationException();
+            }
+        };
+        WebhookService service = new WebhookService(
+                createConfig(VALID_WEBHOOK_URL, "Server"), callFactory, null, null);
+        service.start();
+        assertTrue(service.send("Alex", "", "Message"));
+        assertTrue(requestStarted.await(2, TimeUnit.SECONDS));
+
+        long stopStarted = System.nanoTime();
+        try {
+            service.stop();
+            long stopDurationMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - stopStarted);
+
+            assertTrue(stopDurationMillis < 1_500, "stop() blocked for " + stopDurationMillis + "ms");
+            assertTrue(canceled.get());
+        } finally {
+            cancelSignal.countDown();
+            service.stop();
+        }
     }
 }

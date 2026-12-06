@@ -8,8 +8,11 @@ import com.minebridge.discord.RelayMessageFormatter;
 import com.minebridge.discord.WebhookService;
 import com.minebridge.hook.LuckPermsHook;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
+import org.bukkit.entity.Player;
+import org.bukkit.plugin.IllegalPluginAccessException;
 
 import java.time.Instant;
 import java.util.function.Consumer;
@@ -21,6 +24,7 @@ public final class ChatListener implements Listener {
     private volatile WebhookService webhook;
     private final ConfigManager config;
     private final LuckPermsHook luckPerms;
+    private final Consumer<Runnable> mainThreadScheduler;
 
     public ChatListener(
             MineBridgePlugin plugin,
@@ -66,11 +70,26 @@ public final class ChatListener implements Listener {
             WebhookService webhook,
             ConfigManager config,
             LuckPermsHook luckPerms) {
+        this(plugin, discord, webhook, config, luckPerms, null);
+    }
+
+    ChatListener(
+            MineBridgePlugin plugin,
+            DiscordService discord,
+            WebhookService webhook,
+            ConfigManager config,
+            LuckPermsHook luckPerms,
+            Consumer<Runnable> mainThreadScheduler) {
         this.plugin = plugin;
         this.discord = discord;
         this.webhook = webhook;
         this.config = config;
         this.luckPerms = luckPerms != null ? luckPerms : new LuckPermsHook();
+        this.mainThreadScheduler = mainThreadScheduler != null
+                ? mainThreadScheduler
+                : (plugin != null
+                        ? task -> plugin.getServer().getScheduler().runTask(plugin, task)
+                        : null);
     }
 
     public void updateServices(DiscordService discord, WebhookService webhook) {
@@ -78,9 +97,39 @@ public final class ChatListener implements Listener {
         this.webhook = webhook;
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPlayerChat(AsyncPlayerChatEvent event) {
-        if (!config.chatEnabled()) {
+        if (event == null || event.isCancelled()) {
+            return;
+        }
+
+        Player player = event.getPlayer();
+        String message = event.getMessage();
+        Runnable relay = () -> relayChat(player, message);
+        if (event.isAsynchronous()) {
+            if (mainThreadScheduler == null) {
+                if (plugin != null) {
+                    plugin.getLogger().warning(
+                            "Could not relay asynchronous player chat because the server scheduler is unavailable.");
+                }
+                return;
+            }
+            try {
+                mainThreadScheduler.accept(relay);
+            } catch (IllegalPluginAccessException ignored) {
+                if (plugin != null) {
+                    plugin.getLogger().warning(
+                            "Could not schedule asynchronous player chat for the main thread.");
+                }
+            }
+            return;
+        }
+
+        relay.run();
+    }
+
+    private void relayChat(Player player, String message) {
+        if (player == null || config == null || !config.chatEnabled()) {
             return;
         }
 
@@ -88,7 +137,8 @@ public final class ChatListener implements Listener {
                 "messages.minecraft-to-discord", "**{player}**: {message}");
         ConfigManager.Settings current = config.currentSettings();
         String server = current.serverName();
-        String prefix = luckPerms.getPrefix(event.getPlayer());
+        String playerName = player.getName();
+        String prefix = luckPerms.getPrefix(player);
 
         if (current.mode() == IntegrationMode.WEBHOOK) {
             if (webhook == null) {
@@ -99,7 +149,7 @@ public final class ChatListener implements Listener {
                     ? webhookSettings.username()
                     : "{player}";
             String resolvedUsername = usernameTemplate
-                    .replace("{player}", event.getPlayer().getName())
+                    .replace("{player}", playerName)
                     .replace("{server}", server != null ? server : "")
                     .replace("{prefix}", prefix);
 
@@ -107,14 +157,14 @@ public final class ChatListener implements Listener {
                     ? webhookSettings.avatarUrl()
                     : "";
             String resolvedAvatar = avatarTemplate.isBlank() ? "" : avatarTemplate
-                    .replace("{player}", event.getPlayer().getName())
+                    .replace("{player}", playerName)
                     .replace("{server}", server != null ? server : "")
                     .replace("{prefix}", prefix);
 
             relayIfNonBlank(
                     template,
-                    event.getPlayer().getName(),
-                    event.getMessage(),
+                    playerName,
+                    message,
                     Instant.now().toString(),
                     server,
                     prefix,
@@ -125,8 +175,8 @@ public final class ChatListener implements Listener {
             }
             relayIfNonBlank(
                     template,
-                    event.getPlayer().getName(),
-                    event.getMessage(),
+                    playerName,
+                    message,
                     Instant.now().toString(),
                     server,
                     prefix,
