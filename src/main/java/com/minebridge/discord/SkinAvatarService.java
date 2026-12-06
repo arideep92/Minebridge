@@ -16,6 +16,8 @@ public class SkinAvatarService {
             "https://crafatar.com/avatars/{uuid}?overlay";
     public static final String DEFAULT_AVATAR_TEMPLATE =
             CRAFATAR_AVATAR_ENDPOINT;
+    public static final String PLAYER_NAME_AVATAR_TEMPLATE =
+            "https://mc-heads.net/avatar/{player}/100";
     public static final String DEFAULT_STEVE_FALLBACK =
             "https://mc-heads.net/avatar/Steve/100";
     public static final long DEFAULT_CACHE_TTL_NANOS =
@@ -39,6 +41,9 @@ public class SkinAvatarService {
         }
     }
 
+    private record CacheKey(UUID uuid, String playerName, String template, String serverName) {
+    }
+
     private static final class CacheEntry {
         final String avatarUrl;
         final long expiresAtNanos;
@@ -49,7 +54,7 @@ public class SkinAvatarService {
         }
     }
 
-    private final ConcurrentHashMap<UUID, CacheEntry> cache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<CacheKey, CacheEntry> cache = new ConcurrentHashMap<>();
     private final long ttlNanos;
     private final int maxEntries;
 
@@ -75,13 +80,14 @@ public class SkinAvatarService {
         }
 
         long now = System.nanoTime();
-        String cached = lookupCached(uuid, now);
+        CacheKey key = new CacheKey(uuid, playerName, template, serverName);
+        String cached = lookupCached(key, now);
         if (cached != null) {
             return cached;
         }
 
         String resolved = resolveUrl(uuid, playerName, template, serverName);
-        storeCached(uuid, resolved, now);
+        storeCached(key, resolved, now);
         return resolved;
     }
 
@@ -134,7 +140,8 @@ public class SkinAvatarService {
             return fallbackAvatarUrl != null ? fallbackAvatarUrl : "";
         }
         long now = System.nanoTime();
-        String cached = lookupCached(uuid, now);
+        CacheKey key = new CacheKey(uuid, null, DEFAULT_AVATAR_TEMPLATE, null);
+        String cached = lookupCached(key, now);
         if (cached != null) {
             return cached;
         }
@@ -144,33 +151,40 @@ public class SkinAvatarService {
             return fallbackAvatarUrl != null ? fallbackAvatarUrl : "";
         }
 
-        storeCached(uuid, resolved, now);
+        storeCached(key, resolved, now);
         return resolved;
     }
 
-    private String lookupCached(UUID uuid, long now) {
-        if (uuid == null) {
+    public String getPlayerAvatar(UUID uuid, String playerName, String fallbackAvatarUrl) {
+        if (uuid == null || playerName == null || playerName.isBlank()) {
+            return fallbackAvatarUrl != null ? fallbackAvatarUrl : "";
+        }
+        return getAvatarUrl(uuid, playerName, PLAYER_NAME_AVATAR_TEMPLATE, "");
+    }
+
+    private String lookupCached(CacheKey key, long now) {
+        if (key.uuid() == null) {
             return null;
         }
-        CacheEntry existing = cache.get(uuid);
+        CacheEntry existing = cache.get(key);
         if (existing != null) {
             if (now < existing.expiresAtNanos) {
                 return existing.avatarUrl;
             }
-            cache.remove(uuid, existing);
+            cache.remove(key, existing);
         }
         return null;
     }
 
-    private void storeCached(UUID uuid, String resolved, long now) {
-        if (uuid == null || resolved == null || resolved.isEmpty()) {
+    private void storeCached(CacheKey key, String resolved, long now) {
+        if (key.uuid() == null || resolved == null || resolved.isEmpty()) {
             return;
         }
         if (cache.size() >= maxEntries) {
             pruneExpiredOrOldest(now);
         }
         if (cache.size() < maxEntries) {
-            cache.put(uuid, new CacheEntry(resolved, now + ttlNanos));
+            cache.put(key, new CacheEntry(resolved, now + ttlNanos));
         }
     }
 
@@ -194,7 +208,7 @@ public class SkinAvatarService {
 
     public void invalidate(UUID uuid) {
         if (uuid != null) {
-            cache.remove(uuid);
+            cache.keySet().removeIf(key -> uuid.equals(key.uuid()));
         }
     }
 
@@ -207,16 +221,16 @@ public class SkinAvatarService {
     }
 
     private void pruneExpiredOrOldest(long now) {
-        Iterator<Map.Entry<UUID, CacheEntry>> it = cache.entrySet().iterator();
+        Iterator<Map.Entry<CacheKey, CacheEntry>> it = cache.entrySet().iterator();
         while (it.hasNext()) {
-            Map.Entry<UUID, CacheEntry> entry = it.next();
+            Map.Entry<CacheKey, CacheEntry> entry = it.next();
             if (now >= entry.getValue().expiresAtNanos) {
                 it.remove();
             }
         }
         if (cache.size() >= maxEntries) {
             // Remove one arbitrary entry to prevent unbound growth
-            Iterator<UUID> keyIt = cache.keySet().iterator();
+            Iterator<CacheKey> keyIt = cache.keySet().iterator();
             if (keyIt.hasNext()) {
                 keyIt.next();
                 keyIt.remove();

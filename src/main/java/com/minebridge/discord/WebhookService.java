@@ -371,6 +371,10 @@ public final class WebhookService {
     }
 
     public String resolvePlayerAvatarUrl(UUID playerUuid) {
+        return resolvePlayerAvatarUrl(playerUuid, null);
+    }
+
+    public String resolvePlayerAvatarUrl(UUID playerUuid, String playerName) {
         if (playerUuid == null) {
             return getFallbackAvatarUrl();
         }
@@ -384,8 +388,12 @@ public final class WebhookService {
                 }
                 if ((trimmed.contains("{player}") || trimmed.contains("{uuid}"))
                         && !SkinAvatarService.isDefaultOrCrafatar(trimmed)) {
-                    return skinAvatarService.getAvatarUrl(playerUuid, null, trimmed, getServerName());
+                    return skinAvatarService.getAvatarUrl(playerUuid, playerName, trimmed, getServerName());
                 }
+            }
+            if (playerName != null && !playerName.isBlank()) {
+                return skinAvatarService.getPlayerAvatar(
+                        playerUuid, playerName, getFallbackAvatarUrl());
             }
             return skinAvatarService.getPlayerAvatar(playerUuid, getFallbackAvatarUrl());
         } catch (Exception e) {
@@ -394,16 +402,30 @@ public final class WebhookService {
     }
 
     public boolean sendPlayer(UUID playerUuid, String username, String content) {
-        String avatarUrl = resolvePlayerAvatarUrl(playerUuid);
+        return sendPlayer(playerUuid, username, content, null);
+    }
+
+    public boolean sendPlayer(UUID playerUuid, String username, String content, String playerName) {
+        String avatarUrl = resolvePlayerAvatarUrl(playerUuid, playerName);
         return send(username, avatarUrl, content);
     }
 
     public boolean sendPlayerEmbed(MessageEmbed embed, UUID playerUuid) {
-        return sendPlayerEmbed(resolveServerFallbackUsername(getWebhookSettings()), embed, playerUuid);
+        return sendPlayerEmbed(resolveServerFallbackUsername(getWebhookSettings()), embed, playerUuid, null);
+    }
+
+    public boolean sendPlayerEmbed(MessageEmbed embed, UUID playerUuid, String playerName) {
+        return sendPlayerEmbed(
+                resolveServerFallbackUsername(getWebhookSettings()), embed, playerUuid, playerName);
     }
 
     public boolean sendPlayerEmbed(String username, MessageEmbed embed, UUID playerUuid) {
-        String avatarUrl = resolvePlayerAvatarUrl(playerUuid);
+        return sendPlayerEmbed(username, embed, playerUuid, null);
+    }
+
+    public boolean sendPlayerEmbed(
+            String username, MessageEmbed embed, UUID playerUuid, String playerName) {
+        String avatarUrl = resolvePlayerAvatarUrl(playerUuid, playerName);
         return sendEmbed(username, avatarUrl, embed);
     }
 
@@ -757,7 +779,8 @@ public final class WebhookService {
                     if (serverName != null && !serverName.isBlank()) {
                         footerText = footerText.replace("{server}", serverName);
                     }
-                    if (!DiscordEmbedFactory.isDefaultFooter(footerText)) {
+                    if (!DiscordEmbedFactory.isDefaultFooter(footerText)
+                            || isPlayerLifecycleEmbed(embed)) {
                         DataObject footerNode = DataObject.empty();
                         footerNode.put("text", footerText);
 
@@ -814,6 +837,13 @@ public final class WebhookService {
         }
 
         return root.toString();
+    }
+
+    private static boolean isPlayerLifecycleEmbed(MessageEmbed embed) {
+        String title = embed.getTitle();
+        return "PLAYER JOINED".equals(title)
+                || "PLAYER LEFT".equals(title)
+                || "WELCOME TO THE SERVER".equals(title);
     }
 
     private String getWebhookUrl() {

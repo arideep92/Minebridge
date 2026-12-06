@@ -22,7 +22,7 @@ MineBridge is a lightweight, reliable Minecraft–Discord integration plugin for
   - Zero automatic transport failover that risks duplicate messages.
 - **DiscordSRV-Inspired Chat Integration & Webhook Redesign**:
   - **Bidirectional Markdown Translation**: Translates Minecraft formatting codes (`&`, `§`, hex) into Discord Markdown (`**bold**`, `*italic*`, `__underline__`, `~~strike~~`, `||spoiler||`), and translates Discord Markdown into Minecraft chat codes. Raw `§` characters from Discord users are stripped to prevent color injection or rank spoofing.
-  - **Skin Avatar Resolution (`SkinAvatarService`)**: Dynamic player skin avatar resolution via Crafatar (`https://crafatar.com/avatars/{uuid}?overlay`) using player UUIDs with a bounded in-memory TTL cache (60m TTL, max 2000 entries) and safe server fallback.
+  - **Skin Avatar Resolution (`SkinAvatarService`)**: Dynamic player skin avatars use the player name for webhook deliveries so offline/cracked UUIDs still resolve, with Crafatar UUID URLs retained for name-less callers, a bounded in-memory TTL cache (60m TTL, max 2000 entries), and safe server fallback.
   - **Long Webhook Message Splitting (`WebhookMessageSplitter`)**: Splits messages exceeding 2000 characters along natural line and word boundaries while preserving formatting styles across segment boundaries and preventing broken UTF-16 surrogate pairs / emojis.
   - **Webhook Identity & Payload Sanitization**: Enforces 1–80 char usernames, defuses mass mentions (`@everyone`, `@here`), prevents disallowed names ("clyde"), and validates avatar URLs.
   - **Discord Attachments & Inbound Polish**: Relays readable file upload links (e.g. `[image.png]`) from Discord into Minecraft, with expanded placeholders (`{channel}`, `{nickname}`, `{uuid}`).
@@ -42,7 +42,7 @@ MineBridge is a lightweight, reliable Minecraft–Discord integration plugin for
   - Categorized death announcements (player kills, mob kills, environmental damage, void, explosions) with customizable Discord embeds.
   - Advancement and challenge completion announcements with tier-aware embeds.
 - **Customizable Appearance**:
-  - Dynamic Minecraft player skin avatars for Discord webhooks (chat, player joins/leaves, deaths, advancements/challenges) with Crafatar integration.
+  - Dynamic Minecraft player skin avatars for Discord webhooks (chat, player joins/leaves, deaths, advancements/challenges), including support for offline/cracked player UUIDs.
   - Customizable embed footer text and icon URLs.
   - Server name placeholder `{server}` across templates and footers.
 - **Optional Compatibility Integrations**:

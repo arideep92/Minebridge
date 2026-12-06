@@ -254,7 +254,9 @@ class PhaseCArchitectureAndLifecycleTest {
         UUID u3 = UUID.randomUUID();
         String url1 = cache.getAvatarUrl(u1, "P1", "https://example.com/{uuid}.png", "S");
         assertTrue(url1.contains(u1.toString()));
-        assertEquals(url1, cache.getAvatarUrl(u1, "P1", "https://other/{uuid}.png", "S"));
+        assertEquals(
+                "https://other/" + u1 + ".png",
+                cache.getAvatarUrl(u1, "P1", "https://other/{uuid}.png", "S"));
         cache.getPlayerAvatar(u2, "fallback");
         cache.getPlayerAvatar(u3, "fallback");
         assertTrue(cache.getCacheSize() <= 2);

@@ -21,36 +21,38 @@ class DiscordEmbedFactoryTest {
         MessageEmbed join = DiscordEmbedFactory.playerJoined(
                 "Alex", "Alex joined the Minecraft server.", false,
                 DiscordEmbedFactory.DEFAULT_FOOTER);
-        assertNull(join.getTitle());
-        assertEquals("Alex joined the server", join.getAuthor().getName());
-        assertEquals("https://mc-heads.net/avatar/Alex/64", join.getAuthor().getIconUrl());
-        assertNull(join.getDescription());
+        assertEquals("PLAYER JOINED", join.getTitle());
+        assertNull(join.getAuthor());
+        assertEquals("Alex joined the Minecraft server.", join.getDescription());
         assertEquals(DiscordEmbedFactory.JOIN_COLOR, join.getColor().getRGB() & 0xFFFFFF);
-        assertNull(join.getTimestamp());
-        assertNull(join.getFooter());
-        assertTrue(join.getFields().isEmpty());
+        assertNotNull(join.getTimestamp());
+        assertEquals(DiscordEmbedFactory.DEFAULT_FOOTER, join.getFooter().getText());
+        assertEquals(2, join.getFields().size());
+        assertEquals("Alex", join.getFields().get(0).getValue());
+        assertEquals("Online", join.getFields().get(1).getValue());
 
         MessageEmbed leave = DiscordEmbedFactory.playerLeft(
                 "Alex", "Alex left the Minecraft server.", DiscordEmbedFactory.DEFAULT_FOOTER);
-        assertNull(leave.getTitle());
-        assertEquals("Alex left the server", leave.getAuthor().getName());
-        assertEquals("https://mc-heads.net/avatar/Alex/64", leave.getAuthor().getIconUrl());
+        assertEquals("PLAYER LEFT", leave.getTitle());
+        assertNull(leave.getAuthor());
+        assertEquals("Alex left the Minecraft server.", leave.getDescription());
         assertEquals(DiscordEmbedFactory.LEAVE_COLOR, leave.getColor().getRGB() & 0xFFFFFF);
-        assertNull(leave.getTimestamp());
-        assertNull(leave.getFooter());
-        assertTrue(leave.getFields().isEmpty());
+        assertNotNull(leave.getTimestamp());
+        assertEquals(DiscordEmbedFactory.DEFAULT_FOOTER, leave.getFooter().getText());
+        assertEquals(2, leave.getFields().size());
+        assertEquals("Offline", leave.getFields().get(1).getValue());
 
         MessageEmbed firstJoin = DiscordEmbedFactory.playerJoined(
                 "Alex", "Alex joined for the first time!", true,
                 DiscordEmbedFactory.DEFAULT_FOOTER);
-        assertNull(firstJoin.getTitle());
-        assertEquals("Alex joined for the first time!", firstJoin.getAuthor().getName());
+        assertEquals("WELCOME TO THE SERVER", firstJoin.getTitle());
+        assertNull(firstJoin.getAuthor());
         assertEquals(
                 DiscordEmbedFactory.FIRST_JOIN_COLOR,
                 firstJoin.getColor().getRGB() & 0xFFFFFF);
-        assertNull(firstJoin.getTimestamp());
-        assertNull(firstJoin.getFooter());
-        assertTrue(firstJoin.getFields().isEmpty());
+        assertNotNull(firstJoin.getTimestamp());
+        assertEquals(DiscordEmbedFactory.DEFAULT_FOOTER, firstJoin.getFooter().getText());
+        assertEquals(2, firstJoin.getFields().size());
     }
 
     @Test
@@ -150,8 +152,8 @@ class DiscordEmbedFactoryTest {
                 DiscordEmbedFactory.discordText("@everyone *Alex* joined."),
                 false,
                 DiscordEmbedFactory.DEFAULT_FOOTER);
-        assertTrue(embed.getAuthor().getName().contains("@\u200Beveryone"));
-        assertTrue(embed.getAuthor().getName().contains("\\*Alex\\*"));
+        assertTrue(embed.getFields().get(0).getValue().contains("@\u200Beveryone"));
+        assertTrue(embed.getFields().get(0).getValue().contains("\\*Alex\\*"));
 
         var data = DiscordEmbedFactory.createMessageData(embed);
         assertEquals("", data.getContent());

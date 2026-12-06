@@ -92,7 +92,7 @@ public final class PlayerEventListener implements Listener {
         if (DiscordEventsPolicy.playerEmbedEnabled(settings)) {
             var embed = DiscordEmbedFactory.playerJoined(
                     player.getName(), description, welcome, notifier.footer(), notifier.footerIconUrl());
-            notifier.send(channelId, embed, player.getUniqueId());
+            notifier.send(channelId, embed, player.getUniqueId(), player.getName());
         } else {
             notifier.sendText(channelId, player.getName(), player.getUniqueId(), description);
         }
@@ -127,7 +127,8 @@ public final class PlayerEventListener implements Listener {
                     channelId,
                     DiscordEmbedFactory.playerLeft(
                             player.getName(), description, notifier.footer(), notifier.footerIconUrl()),
-                    player.getUniqueId());
+                    player.getUniqueId(),
+                    player.getName());
         } else {
             notifier.sendText(channelId, player.getName(), player.getUniqueId(), description);
         }
