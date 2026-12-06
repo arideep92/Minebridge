@@ -16,6 +16,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -994,6 +995,10 @@ public final class ConfigManager {
     private static BotPresenceSettings readBotPresenceSettings(
             ConfigurationSection advanced, List<String> errors) {
         BotPresenceSettings defaults = BotPresenceSettings.defaultSettings();
+        Object sectionValue = advanced != null ? advanced.get("bot-presence") : null;
+        if (sectionValue != null && !(sectionValue instanceof ConfigurationSection)) {
+            errors.add("bot-presence must be a configuration section.");
+        }
         String status = readStringFrom(
                 advanced, "bot-presence.status", null, defaults.status(), errors)
                 .trim().toLowerCase(Locale.ROOT);
@@ -1022,11 +1027,22 @@ public final class ConfigManager {
 
         String streamUrl = readStringFrom(
                 advanced, "bot-presence.stream-url", null, "", errors).trim();
-        if ("streaming".equals(activity)
-                && !(streamUrl.startsWith("https://") || streamUrl.startsWith("http://"))) {
+        if ("streaming".equals(activity) && !isHttpUrl(streamUrl)) {
             errors.add("bot-presence.stream-url must be an HTTP(S) URL when activity is streaming.");
         }
         return new BotPresenceSettings(status, activity, text, streamUrl);
+    }
+
+    private static boolean isHttpUrl(String value) {
+        try {
+            URI uri = URI.create(value);
+            return ("http".equalsIgnoreCase(uri.getScheme())
+                    || "https".equalsIgnoreCase(uri.getScheme()))
+                    && uri.getHost() != null
+                    && !uri.getHost().isBlank();
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
     }
 
     private static String legacyToModularMessageKey(String legacyKey) {

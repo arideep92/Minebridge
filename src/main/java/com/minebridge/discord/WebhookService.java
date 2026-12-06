@@ -388,6 +388,11 @@ public final class WebhookService {
                 }
                 if ((trimmed.contains("{player}") || trimmed.contains("{uuid}"))
                         && !SkinAvatarService.isDefaultOrCrafatar(trimmed)) {
+                    if (trimmed.contains("{player}")
+                            && (playerName == null || playerName.isBlank())) {
+                        return skinAvatarService.getPlayerAvatar(
+                                playerUuid, getFallbackAvatarUrl());
+                    }
                     return skinAvatarService.getAvatarUrl(playerUuid, playerName, trimmed, getServerName());
                 }
             }
