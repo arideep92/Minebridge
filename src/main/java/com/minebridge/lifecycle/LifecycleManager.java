@@ -1,5 +1,6 @@
 package com.minebridge.lifecycle;
 
+import com.minebridge.MineBridgePlugin;
 import com.minebridge.command.MineBridgeStatus;
 import com.minebridge.config.ConfigManager;
 import com.minebridge.discord.DiscordEventNotifier;
@@ -24,6 +25,7 @@ import java.util.function.Supplier;
  */
 public final class LifecycleManager {
 
+    private final MineBridgePlugin plugin;
     private final ConfigManager configManager;
     private final Supplier<ConfigManager.Candidate> candidateSupplier;
     private final ChatMetadataService chatMetadataService;
@@ -55,6 +57,34 @@ public final class LifecycleManager {
             Consumer<String> warningLogger,
             LongSupplier uptimeSupplier) {
         this(
+                null,
+                configManager,
+                null,
+                luckPermsHook,
+                discordServiceFactory,
+                webhookServiceFactory,
+                asyncRunner,
+                botSchedulerStarter,
+                botSchedulerCanceler,
+                infoLogger,
+                warningLogger,
+                uptimeSupplier);
+    }
+
+    public LifecycleManager(
+            MineBridgePlugin plugin,
+            ConfigManager configManager,
+            LuckPermsHook luckPermsHook,
+            Function<ConfigManager, DiscordService> discordServiceFactory,
+            Function<ConfigManager, WebhookService> webhookServiceFactory,
+            Consumer<Runnable> asyncRunner,
+            Runnable botSchedulerStarter,
+            Runnable botSchedulerCanceler,
+            Consumer<String> infoLogger,
+            Consumer<String> warningLogger,
+            LongSupplier uptimeSupplier) {
+        this(
+                plugin,
                 configManager,
                 null,
                 new ChatMetadataService(luckPermsHook, null, null, null, null),
@@ -106,9 +136,16 @@ public final class LifecycleManager {
             Consumer<String> warningLogger,
             LongSupplier uptimeSupplier) {
         this(
+<<<<<<< HEAD
                 configManager,
                 candidateSupplier,
                 new ChatMetadataService(luckPermsHook, null, null, null, null),
+=======
+                null,
+                configManager,
+                candidateSupplier,
+                luckPermsHook,
+>>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
                 discordServiceFactory,
                 webhookServiceFactory,
                 asyncRunner,
@@ -120,9 +157,16 @@ public final class LifecycleManager {
     }
 
     public LifecycleManager(
+<<<<<<< HEAD
             ConfigManager configManager,
             Supplier<ConfigManager.Candidate> candidateSupplier,
             ChatMetadataService chatMetadataService,
+=======
+            MineBridgePlugin plugin,
+            ConfigManager configManager,
+            Supplier<ConfigManager.Candidate> candidateSupplier,
+            LuckPermsHook luckPermsHook,
+>>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
             Function<ConfigManager, DiscordService> discordServiceFactory,
             Function<ConfigManager, WebhookService> webhookServiceFactory,
             Consumer<Runnable> asyncRunner,
@@ -131,6 +175,10 @@ public final class LifecycleManager {
             Consumer<String> infoLogger,
             Consumer<String> warningLogger,
             LongSupplier uptimeSupplier) {
+<<<<<<< HEAD
+=======
+        this.plugin = plugin;
+>>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
         this.configManager = configManager;
         this.candidateSupplier = candidateSupplier != null
                 ? candidateSupplier
@@ -249,7 +297,11 @@ public final class LifecycleManager {
         }
 
         if (chatListener == null) {
+<<<<<<< HEAD
             chatListener = new ChatListener(null, discordService, webhookService, configManager, chatMetadataService);
+=======
+            chatListener = new ChatListener(plugin, discordService, webhookService, configManager, luckPermsHook);
+>>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
         } else {
             chatListener.updateServices(discordService, webhookService);
         }

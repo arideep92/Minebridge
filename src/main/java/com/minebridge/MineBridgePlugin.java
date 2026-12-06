@@ -76,6 +76,7 @@ public final class MineBridgePlugin extends JavaPlugin {
         final AtomicReference<ConfigManager.Candidate> initialCandidateRef =
                 new AtomicReference<>(initialCandidate);
         lifecycleManager = new LifecycleManager(
+                this,
                 configManager,
                 () -> {
                     ConfigManager.Candidate preloaded = initialCandidateRef.getAndSet(null);
@@ -165,10 +166,17 @@ public final class MineBridgePlugin extends JavaPlugin {
                             }
                         });
                     } catch (IllegalPluginAccessException ignored) {
+<<<<<<< HEAD
                         // Plugin is disabled or server is shutting down; do not touch Bukkit online players off-thread
                     } catch (NoSuchMethodError ignored) {
                         // Fallback for test environments without Bukkit scheduler implementation
                         updateChecker.notifyAdmins(result, getServer().getOnlinePlayers());
+=======
+                        // The server is shutting down; no online notification is needed.
+                    } catch (NoSuchMethodError error) {
+                        getLogger().warning(
+                                "Could not schedule the update notification because the server scheduler API is unavailable.");
+>>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
                     }
                 }
             });
