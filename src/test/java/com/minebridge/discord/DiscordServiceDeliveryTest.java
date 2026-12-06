@@ -198,6 +198,8 @@ class DiscordServiceDeliveryTest {
     }
 
     private static final class TestPermissionException extends PermissionException {
+        private static final long serialVersionUID = 1L;
+
         private TestPermissionException(Permission permission, String reason) {
             super(permission, reason);
         }

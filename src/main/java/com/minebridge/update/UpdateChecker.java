@@ -294,7 +294,7 @@ public final class UpdateChecker {
             ExecutorService executor,
             Consumer<String> infoLogger,
             Consumer<String> warningLogger) {
-        this.installedVersion = installedVersion != null ? installedVersion.trim() : "1.4.2";
+        this.installedVersion = installedVersion != null ? installedVersion.trim() : "1.4.3";
         this.enabled = enabled;
         this.infoLogger = infoLogger != null ? infoLogger : msg -> {};
         this.warningLogger = warningLogger != null ? warningLogger : msg -> {};
@@ -538,7 +538,7 @@ public final class UpdateChecker {
                         net.md_5.bungee.api.chat.ClickEvent.Action.OPEN_URL, url));
                 link.setHoverEvent(new net.md_5.bungee.api.chat.HoverEvent(
                         net.md_5.bungee.api.chat.HoverEvent.Action.SHOW_TEXT,
-                        new net.md_5.bungee.api.chat.ComponentBuilder("Click to open download page").create()));
+                        new net.md_5.bungee.api.chat.hover.content.Text("Click to open download page")));
                 downloadPrefix.addExtra(link);
 
                 player.spigot().sendMessage(title);

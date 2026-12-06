@@ -94,7 +94,7 @@ public class HybridModeRoutingTest {
                                                 new Class<?>[]{net.dv8tion.jda.api.requests.restaction.MessageCreateAction.class},
                                                 (mProxy, mMethod, mArgs) -> {
                                                     if ("queue".equals(mMethod.getName())) {
-                                                        if (mArgs != null && mArgs.length > 0 && mArgs[0] instanceof java.util.function.Consumer consumer) {
+                                                        if (mArgs != null && mArgs.length > 0 && mArgs[0] instanceof java.util.function.Consumer<?> consumer) {
                                                             consumer.accept(null);
                                                         }
                                                         return null;

@@ -912,7 +912,10 @@ public final class DiscordService {
             return null;
         }
         String text = resolvePresenceText(
-                settings.text(), serverName, onlinePlayers, maxPlayers);
+                settings.text(), serverName, onlinePlayers, maxPlayers).trim();
+        if (text.isBlank()) {
+            return null;
+        }
         if (text.length() > 128) {
             text = text.substring(0, 128);
         }
@@ -927,7 +930,7 @@ public final class DiscordService {
 
     private void startPresenceRefresh(JDA source) {
         cancelPresenceRefresh();
-        if (plugin == null) {
+        if (plugin == null || plugin.getServer() == null || plugin.getServer().getScheduler() == null) {
             return;
         }
         ConfigManager.Settings settings = config != null ? config.currentSettings() : null;

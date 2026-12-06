@@ -25,19 +25,25 @@ release.
 - **Legacy Join, First-Join, and Leave Embed Restoration (`DiscordEmbedFactory`, `WebhookService`)**:
   - Restored the classic embed layout for `PLAYER JOINED`, `WELCOME TO THE SERVER`, and `PLAYER LEFT` notifications featuring inline `Player` and `Status` fields (`Online` / `Offline`), timestamps, and `DEFAULT_FOOTER = "MineBridge | Minecraft Events"` (preserved on player lifecycle embeds via `WebhookService.isPlayerLifecycleEmbed(...)`).
   - Updated embed and redesign regression tests (`DiscordEmbedFactoryTest`, `DiscordSrvRedesignTest`, `MinimalisticNotificationRedesignTest`, `DiscordEventRoutingTest`, `PhaseBConfigAndEventsRegressionTest`, `PhaseCArchitectureAndLifecycleTest`).
-- **Asynchronous Player Chat Main-Thread Dispatch (`ChatListener`, `LifecycleManager`, `MineBridgePlugin`)**:
+- **Asynchronous Player Chat Main-Thread Dispatch (`ChatListener`, `PaperChatBridge`, `LifecycleManager`, `MineBridgePlugin`)**:
   - Added `MineBridgePlugin`-aware `LifecycleManager` constructors to supply the active plugin to `ChatListener` while preserving backward-compatible overloads.
-  - Updated `ChatListener.onPlayerChat()` to dispatch asynchronous `AsyncPlayerChatEvent` processing onto the Bukkit main thread via `mainThreadScheduler` before invoking `processPlayerChatEvent()`, logging warnings on `IllegalPluginAccessException` or unavailable server scheduler, with unit tests in `ChatListenerTest`.
-- **Update Notification Scheduler Error Handling (`MineBridgePlugin`)**:
+  - Updated `ChatListener.onPlayerChat()`, `ChatListener.handlePaperChat()`, and `PaperChatBridge` to marshal asynchronous Spigot (`AsyncPlayerChatEvent`) and Paper (`AsyncChatEvent`) processing onto the Bukkit main thread via shared `dispatchOnMainThread(...)` scheduling before invoking server/plugin APIs or hooks, logging warnings on `IllegalPluginAccessException` or unavailable server scheduler, with unit tests in `ChatListenerTest`.
+- **Discord Bot Presence Blank-Text Guard (`DiscordService`)**:
+  - Guarded `DiscordService.createActivity(...)` so placeholder expansions resulting in blank activity text return `null` instead of throwing JDA `IllegalArgumentException`, and hardened `startPresenceRefresh(...)` against missing server/scheduler instances.
+- **Update Notification Scheduler Error Handling (`MineBridgePlugin`, `UpdateChecker`)**:
   - Separated `IllegalPluginAccessException` (shutdown/disabled state, ignored) from `NoSuchMethodError` during startup `UpdateChecker` notification scheduling so missing scheduler APIs log a warning instead of calling `getServer().getOnlinePlayers()` off-thread.
+  - Replaced deprecated Bungee `HoverEvent(Action, BaseComponent[])` usage in `UpdateChecker` with `net.md_5.bungee.api.chat.hover.content.Text`.
 - **Webhook HTTP 429 Max-Retry State Cleanup (`WebhookService`)**:
   - Explicitly cleared `pendingRetry = null` when Discord HTTP `429` webhook delivery exceeds `MAX_RETRIES`, ensuring dropped payloads leave no stale retry state.
-- **Merge Conflict & Resource Sync (`bin/main/`)**:
-  - Merged `origin/main` and `fix/update-checker-release` cleanly into `feat/webhook-discord-status` with zero conflict markers, and synchronized `bin/main/` YAML and `plugin.yml` files with `src/main/resources/`.
+- **Build Packaging, CI & Repository Hygiene (`build.gradle`, `.github/workflows/codeql.yml`, `.gitignore`, `bin/`)**:
+  - Relocated `org.slf4j` to `com.minebridge.libs.slf4j` in `tasks.shadowJar` (`MB-025`) to prevent classpath collisions with server-provided SLF4J libraries.
+  - Updated `.github/workflows/codeql.yml` to use `actions/checkout@v4` and `build-mode: autobuild` for Java analysis.
+  - Merged `origin/main` and `fix/update-checker-release` cleanly into `feat/webhook-discord-status` with zero conflict markers, removed duplicate tracked `bin/` build outputs from Git, ignored `bin/` in `.gitignore`, and aligned repository metadata, docs, and YAML version headers to `1.4.3`.
 
 ### Changed
 
-- **Configuration Documentation & Gradle Wrapper (`config.yml`, `advanced.yml`, `events.yml`, `messages.yml`, `README.md`, `gradle/wrapper/gradle-wrapper.properties`)**:
+- **Version Alignment, Documentation & Gradle Wrapper (`build.gradle`, `plugin.yml`, `config.yml`, `advanced.yml`, `events.yml`, `messages.yml`, `README.md`, `SECURITY.md`, `gradle/wrapper/gradle-wrapper.properties`)**:
+  - Aligned release version metadata (`1.4.3`) across build scripts, plugin descriptor, fallback banner/update-checker defaults, modular YAML headers, `README.md`, `AGENT.md`, and `SECURITY.md`.
   - Added the Configuration Quick Guide and updated `README.md` and modular YAML comments for `bot-presence`, lifecycle embeds, and cracked/offline webhook avatar configuration.
   - Pinned the Gradle Wrapper (`gradle-wrapper.properties`) to `gradle-8.14.6-bin.zip` for compatibility with `com.gradleup.shadow` `8.3.6`.
 

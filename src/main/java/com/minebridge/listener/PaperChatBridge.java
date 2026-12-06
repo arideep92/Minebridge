@@ -59,6 +59,7 @@ public final class PaperChatBridge {
             Method messageMethod = eventClass.getMethod("message");
             Method viewersMethod = eventClass.getMethod("viewers");
             Method isCancelledMethod = eventClass.getMethod("isCancelled");
+            Method isAsyncMethod = eventClass.getMethod("isAsynchronous");
 
             EventExecutor executor = (listener, event) -> {
                 if (!eventClass.isInstance(event)) {
@@ -73,26 +74,44 @@ public final class PaperChatBridge {
                     Player player = (Player) getPlayerMethod.invoke(event);
                     Object component = messageMethod.invoke(event);
                     Set<?> viewers = (Set<?>) viewersMethod.invoke(event);
+                    boolean asynchronous = (boolean) isAsyncMethod.invoke(event);
 
                     String message = extractPlainText(component);
                     if (message == null || message.isBlank()) {
                         return;
                     }
 
-                    Collection<? extends Player> onlinePlayers = player != null && player.getServer() != null
-                            ? player.getServer().getOnlinePlayers()
-                            : Bukkit.getOnlinePlayers();
+                    Runnable processOnMainThread = () -> {
+                        try {
+                            Collection<? extends Player> onlinePlayers = player != null && player.getServer() != null
+                                    ? player.getServer().getOnlinePlayers()
+                                    : Bukkit.getOnlinePlayers();
 
-                    com.minebridge.config.ConfigManager.CrossWorldSettings crossWorld = chatListener.getConfig() != null
-                            && chatListener.getConfig().currentSettings() != null
-                            ? chatListener.getConfig().currentSettings().crossWorld()
-                            : com.minebridge.config.ConfigManager.defaultCrossWorldSettings();
+                            com.minebridge.config.ConfigManager.CrossWorldSettings crossWorld =
+                                    chatListener.getConfig() != null
+                                            && chatListener.getConfig().currentSettings() != null
+                                            ? chatListener.getConfig().currentSettings().crossWorld()
+                                            : com.minebridge.config.ConfigManager.defaultCrossWorldSettings();
 
-                    if (!ChatClassifier.isPaperGlobalChat(player, message, cancelled, viewers, onlinePlayers, crossWorld)) {
-                        return;
+                            if (!ChatClassifier.isPaperGlobalChat(
+                                    player, message, false, viewers, onlinePlayers, crossWorld)) {
+                                return;
+                            }
+
+                            chatListener.handlePaperChat(player, message);
+                        } catch (Throwable t) {
+                            HookUtil.checkFatal(t);
+                        }
+                    };
+
+                    if (asynchronous) {
+                        chatListener.dispatchOnMainThread(
+                                processOnMainThread,
+                                "Could not schedule Paper asynchronous chat for the main thread.",
+                                "Could not relay Paper asynchronous chat because the server scheduler is unavailable.");
+                    } else {
+                        processOnMainThread.run();
                     }
-
-                    chatListener.handlePaperChat(player, message);
                 } catch (Throwable t) {
                     HookUtil.checkFatal(t);
                     // Fail closed if classification or extraction fails

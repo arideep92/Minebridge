@@ -1,9 +1,9 @@
 Agent.md — MineBridge Engineering & Contributor Guide
 
-Purpose: Authoritative technical reference for engineers and coding agents working on MineBridge (Discord × Minecraft integration plugin, v1.4.1). Audit Reference: See audit-report.md for the complete finding inventory (MB-001–MB-036) and prioritized remediation roadmap.
+Purpose: Authoritative technical reference for engineers and coding agents working on MineBridge (Discord × Minecraft integration plugin, v1.4.3). Audit Reference: See audit-report.md for the complete finding inventory (MB-001–MB-036) and prioritized remediation roadmap.
 
 1. Project Identity & Toolchain
-Artifact: MineBridge-1.4.1.jar (build/libs/MineBridge-1.4.1.jar)
+Artifact: MineBridge-1.4.3.jar (build/libs/MineBridge-1.4.3.jar)
 Language / JVM Target: Java 21 (build.gradle:34,40)
 Build System: Gradle 8.14.6 (gradle/wrapper/gradle-wrapper.properties)
 Core Dependencies & Plugins:
@@ -12,11 +12,10 @@ net.dv8tion:JDA:5.6.1 excluding opus-java & tink (build.gradle:21-25)
 Shadow plugin com.gradleup.shadow 8.3.6
 OWASP Dependency-Check plugin 13.0.0
 Plugin Descriptor (src/main/resources/plugin.yml):
-version: 1.4.1, api-version: '1.20'
+version: 1.4.3, api-version: '1.20'
 softdepend: [LuckPerms, Vault, Essentials, Multiverse-Core, PlaceholderAPI]
-ShadowJAR Relocations (build.gradle:52-61):
-Relocated into com.minebridge.libs.*: net.dv8tion, com.fasterxml.jackson, okhttp3, okio, gnu.trove, org.apache.commons.collections4, com.neovisionaries, kotlin, org.jetbrains, org.intellij.
-Known Issue (MB-025): org.slf4j is currently NOT relocated and is bundled inside MineBridge-1.4.1.jar. Always verify JAR contents after modifying shadowJar rules.
+ShadowJAR Relocations (build.gradle:52-62):
+Relocated into com.minebridge.libs.*: net.dv8tion, com.fasterxml.jackson, okhttp3, okio, gnu.trove, org.apache.commons.collections4, com.neovisionaries, kotlin, org.jetbrains, org.intellij, org.slf4j.
 2. Build & Verification Commands
 Standard Environments
 bash

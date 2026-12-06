@@ -1,7 +1,8 @@
 
-# Gradle
+# Gradle & IDE build outputs
 .gradle/
 build/
+bin/
 !gradle/wrapper/gradle-wrapper.jar
 
 # Java compiled files
@@ -40,5 +41,3 @@ config-local.yml
 
 .claude/
 backups/
-
-AGENT.md

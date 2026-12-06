@@ -193,26 +193,49 @@ public final class ChatListener implements Listener {
         }
 
         Runnable processEvent = () -> processPlayerChatEvent(event);
-        if (event.isAsynchronous()) {
-            if (mainThreadScheduler != null) {
-                try {
-                    mainThreadScheduler.accept(processEvent);
-                } catch (IllegalPluginAccessException ignored) {
-                    if (plugin != null) {
-                        plugin.getLogger().warning(
-                                "Could not schedule asynchronous player chat for the main thread.");
-                    }
-                }
-                return;
-            }
-            if (plugin != null) {
-                plugin.getLogger().warning(
-                        "Could not relay asynchronous player chat because the server scheduler is unavailable.");
-                return;
-            }
+        if (event.isAsynchronous() && (mainThreadScheduler != null || plugin != null)) {
+            dispatchOnMainThread(
+                    processEvent,
+                    "Could not schedule asynchronous player chat for the main thread.",
+                    "Could not relay asynchronous player chat because the server scheduler is unavailable.");
+            return;
         }
 
         processEvent.run();
+    }
+
+    boolean dispatchOnMainThread(
+            Runnable task,
+            String scheduleFailedWarning,
+            String schedulerUnavailableWarning) {
+        if (task == null) {
+            return false;
+        }
+        if (mainThreadScheduler != null) {
+            try {
+                mainThreadScheduler.accept(task);
+                return true;
+            } catch (IllegalPluginAccessException ignored) {
+                if (plugin != null && scheduleFailedWarning != null) {
+                    plugin.getLogger().warning(scheduleFailedWarning);
+                }
+                return false;
+            }
+        }
+        if (plugin != null && schedulerUnavailableWarning != null) {
+            plugin.getLogger().warning(schedulerUnavailableWarning);
+        }
+        return false;
+    }
+
+    private boolean isRunningOffPrimaryThread() {
+        try {
+            return plugin != null
+                    && plugin.getServer() != null
+                    && !plugin.getServer().isPrimaryThread();
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private void processPlayerChatEvent(AsyncPlayerChatEvent event) {
@@ -246,6 +269,23 @@ public final class ChatListener implements Listener {
             return;
         }
 
+        Runnable relayTask = () -> processPaperChat(player, message);
+        if (isRunningOffPrimaryThread()) {
+            if (dispatchOnMainThread(
+                    relayTask,
+                    "Could not schedule Paper asynchronous chat for the main thread.",
+                    "Could not relay Paper asynchronous chat because the server scheduler is unavailable.")) {
+                return;
+            }
+            if (plugin != null) {
+                return;
+            }
+        }
+
+        relayTask.run();
+    }
+
+    private void processPaperChat(Player player, String message) {
         if (config == null || !config.chatEnabled()) {
             return;
         }
@@ -318,7 +358,7 @@ public final class ChatListener implements Listener {
             if (SkinAvatarService.isDefaultOrCrafatar(avatarTemplate)) {
                 resolvedAvatar = webhook != null
                         ? webhook.resolvePlayerAvatarUrl(player.getUniqueId(), player.getName())
-                        : skinAvatarService.getPlayerAvatar(player.getUniqueId(), "");
+                        : skinAvatarService.getPlayerAvatar(player.getUniqueId(), player.getName(), "");
             } else {
                 resolvedAvatar = skinAvatarService.getAvatarUrl(
                         player.getUniqueId(), player.getName(), avatarTemplate, server);
