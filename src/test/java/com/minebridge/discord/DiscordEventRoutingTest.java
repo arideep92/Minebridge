@@ -179,8 +179,11 @@ class DiscordEventRoutingTest {
         DataArray joinEmbeds = joinJson.getArray("embeds");
         assertEquals(1, joinEmbeds.length());
         DataObject joinFirst = joinEmbeds.getObject(0);
-        assertFalse(joinFirst.hasKey("title"));
-        assertEquals("Steve joined the server", joinFirst.getObject("author").getString("name"));
+        assertEquals("PLAYER JOINED", joinFirst.getString("title"));
+        assertEquals("Steve joined the server.", joinFirst.getString("description"));
+        assertEquals("Player", joinFirst.getArray("fields").getObject(0).getString("name"));
+        assertEquals("Steve", joinFirst.getArray("fields").getObject(0).getString("value"));
+        assertEquals("Online", joinFirst.getArray("fields").getObject(1).getString("value"));
         assertEquals("Playing on SurvivalSMP", joinFirst.getObject("footer").getString("text"));
         assertEquals("https://example.com/icon.png", joinFirst.getObject("footer").getString("icon_url"));
 
@@ -194,8 +197,9 @@ class DiscordEventRoutingTest {
         assertEquals(2, recordingFactory.recordedBodies.size());
         DataObject leaveJson = DataObject.fromJson(recordingFactory.recordedBodies.get(1));
         DataObject leaveFirst = leaveJson.getArray("embeds").getObject(0);
-        assertFalse(leaveFirst.hasKey("title"));
-        assertEquals("Steve left the server", leaveFirst.getObject("author").getString("name"));
+        assertEquals("PLAYER LEFT", leaveFirst.getString("title"));
+        assertEquals("Steve left the server.", leaveFirst.getString("description"));
+        assertEquals("Offline", leaveFirst.getArray("fields").getObject(1).getString("value"));
         assertEquals("Playing on SurvivalSMP", leaveFirst.getObject("footer").getString("text"));
 
         // 3. Player Death

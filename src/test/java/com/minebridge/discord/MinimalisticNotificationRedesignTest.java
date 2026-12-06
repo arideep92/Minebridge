@@ -56,35 +56,34 @@ class MinimalisticNotificationRedesignTest {
     }
 
     @Test
-    void verifiesCompactJoinNotificationEmbed() {
+    void verifiesRestoredJoinNotificationEmbed() {
         MessageEmbed join = DiscordEmbedFactory.playerJoined(
                 "Alex", "Alex joined the server.", false, "Survival SMP", "https://example.com/icon.png");
 
-        assertNull(join.getTitle());
-        assertNotNull(join.getAuthor());
-        assertEquals("Alex joined the server", join.getAuthor().getName());
-        assertEquals("https://mc-heads.net/avatar/Alex/64", join.getAuthor().getIconUrl());
+        assertEquals("PLAYER JOINED", join.getTitle());
+        assertNull(join.getAuthor());
         assertEquals(DiscordEmbedFactory.JOIN_COLOR, join.getColor().getRGB() & 0xFFFFFF);
-        assertNull(join.getTimestamp());
-        assertNull(join.getDescription());
-        assertTrue(join.getFields().isEmpty(), "Join embed must not have redundant fields");
+        assertNotNull(join.getTimestamp());
+        assertEquals("Alex joined the server.", join.getDescription());
+        assertEquals(2, join.getFields().size());
+        assertEquals("Alex", join.getFields().get(0).getValue());
+        assertEquals("Online", join.getFields().get(1).getValue());
         assertEquals("Survival SMP", join.getFooter().getText());
         assertEquals("https://example.com/icon.png", join.getFooter().getIconUrl());
     }
 
     @Test
-    void verifiesCompactLeaveNotificationEmbed() {
+    void verifiesRestoredLeaveNotificationEmbed() {
         MessageEmbed leave = DiscordEmbedFactory.playerLeft(
                 "Alex", "Alex left the server.", "Survival SMP", null);
 
-        assertNull(leave.getTitle());
-        assertNotNull(leave.getAuthor());
-        assertEquals("Alex left the server", leave.getAuthor().getName());
-        assertEquals("https://mc-heads.net/avatar/Alex/64", leave.getAuthor().getIconUrl());
+        assertEquals("PLAYER LEFT", leave.getTitle());
+        assertNull(leave.getAuthor());
         assertEquals(DiscordEmbedFactory.LEAVE_COLOR, leave.getColor().getRGB() & 0xFFFFFF);
-        assertNull(leave.getTimestamp());
-        assertNull(leave.getDescription());
-        assertTrue(leave.getFields().isEmpty(), "Leave embed must not have redundant fields");
+        assertNotNull(leave.getTimestamp());
+        assertEquals("Alex left the server.", leave.getDescription());
+        assertEquals(2, leave.getFields().size());
+        assertEquals("Offline", leave.getFields().get(1).getValue());
         assertEquals("Survival SMP", leave.getFooter().getText());
     }
 
@@ -93,14 +92,12 @@ class MinimalisticNotificationRedesignTest {
         MessageEmbed firstJoin = DiscordEmbedFactory.playerJoined(
                 "Steve", "Welcome Steve to the server!", true, "Survival SMP", null);
 
-        assertNull(firstJoin.getTitle());
-        assertNotNull(firstJoin.getAuthor());
-        assertEquals("Steve joined for the first time!", firstJoin.getAuthor().getName());
-        assertEquals("https://mc-heads.net/avatar/Steve/64", firstJoin.getAuthor().getIconUrl());
+        assertEquals("WELCOME TO THE SERVER", firstJoin.getTitle());
+        assertNull(firstJoin.getAuthor());
         assertEquals(DiscordEmbedFactory.FIRST_JOIN_COLOR, firstJoin.getColor().getRGB() & 0xFFFFFF);
         assertEquals("Welcome Steve to the server!", firstJoin.getDescription());
-        assertNull(firstJoin.getTimestamp());
-        assertTrue(firstJoin.getFields().isEmpty(), "First join embed must not have redundant fields");
+        assertNotNull(firstJoin.getTimestamp());
+        assertEquals(2, firstJoin.getFields().size());
     }
 
     @Test

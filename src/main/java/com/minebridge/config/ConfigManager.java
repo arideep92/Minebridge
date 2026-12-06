@@ -16,6 +16,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -200,6 +201,22 @@ public final class ConfigManager {
         }
     }
 
+    public record BotPresenceSettings(
+            String status, String activity, String text, String streamUrl) {
+        public BotPresenceSettings {
+            status = status == null || status.isBlank()
+                    ? "online" : status.trim().toLowerCase(Locale.ROOT);
+            activity = activity == null || activity.isBlank()
+                    ? "playing" : activity.trim().toLowerCase(Locale.ROOT);
+            text = text == null ? "Minecraft" : text.trim();
+            streamUrl = streamUrl == null ? "" : streamUrl.trim();
+        }
+
+        public static BotPresenceSettings defaultSettings() {
+            return new BotPresenceSettings("online", "playing", "Minecraft", "");
+        }
+    }
+
     public record IntegrationsSettings(
             boolean luckPerms,
             boolean vault,
@@ -234,7 +251,8 @@ public final class ConfigManager {
             StartupSettings startup,
             boolean deathsEnabled,
             boolean advancementsEnabled,
-            IntegrationsSettings integrations) {
+            IntegrationsSettings integrations,
+            BotPresenceSettings botPresence) {
         public Settings {
             mode = mode == null ? IntegrationMode.BOT : mode;
             messages = Map.copyOf(messages);
@@ -247,6 +265,39 @@ public final class ConfigManager {
             notifications = notifications == null ? NotificationSettings.defaultSettings() : notifications;
             startup = startup == null ? StartupSettings.defaultSettings() : startup;
             integrations = integrations == null ? IntegrationsSettings.defaultSettings() : integrations;
+            botPresence = botPresence == null ? BotPresenceSettings.defaultSettings() : botPresence;
+        }
+
+        public Settings(
+                IntegrationMode mode,
+                String botToken,
+                String channelId,
+                boolean chatEnabled,
+                boolean eventsEnabled,
+                Map<String, String> messages,
+                boolean serverStatusEnabled,
+                boolean playerListEnabled,
+                DeathSettings deathMessages,
+                AchievementSettings achievements,
+                DiscordEventsSettings discordEvents,
+                WebhookSettings webhook,
+                String serverName,
+                EmbedFooterSettings embedFooter,
+                boolean updateCheckerEnabled,
+                CrossWorldSettings crossWorld,
+                HybridSettings hybrid,
+                ChatFormattingSettings chatFormatting,
+                NotificationSettings notifications,
+                StartupSettings startup,
+                boolean deathsEnabled,
+                boolean advancementsEnabled,
+                IntegrationsSettings integrations) {
+            this(mode, botToken, channelId, chatEnabled, eventsEnabled, messages,
+                    serverStatusEnabled, playerListEnabled, deathMessages, achievements,
+                    discordEvents, webhook, serverName, embedFooter, updateCheckerEnabled,
+                    crossWorld, hybrid, chatFormatting, notifications, startup,
+                    deathsEnabled, advancementsEnabled, integrations,
+                    BotPresenceSettings.defaultSettings());
         }
 
         public Settings(
@@ -875,6 +926,7 @@ public final class ConfigManager {
         WebhookSettings webhook = readWebhookSettingsModular(advanced, config, errors);
         HybridSettings hybrid = readHybridSettingsModular(advanced, config, errors);
         EmbedFooterSettings embedFooter = readEmbedFooterSettingsModular(advanced, config, discordEvents.footer(), errors);
+        BotPresenceSettings botPresence = readBotPresenceSettings(advanced, errors);
 
         // 8. Cross world, Chat formatting, & Integrations
         CrossWorldSettings crossWorld = readCrossWorldSettingsModular(advanced, config);
@@ -922,7 +974,8 @@ public final class ConfigManager {
                 startup,
                 deathsFeature,
                 advancementsFeature,
-                integrations
+                integrations,
+                botPresence
         );
 
         Settings parsedSettings = parsedSnapshot.toSettings();
@@ -937,6 +990,59 @@ public final class ConfigManager {
         boolean multiverse = readBooleanFromSections(advanced, config, "integrations.multiverse.enabled", true, errors);
         boolean placeholderApi = readBooleanFromSections(advanced, config, "integrations.placeholderapi.enabled", true, errors);
         return new IntegrationsSettings(luckPerms, vault, essentials, multiverse, placeholderApi);
+    }
+
+    private static BotPresenceSettings readBotPresenceSettings(
+            ConfigurationSection advanced, List<String> errors) {
+        BotPresenceSettings defaults = BotPresenceSettings.defaultSettings();
+        Object sectionValue = advanced != null ? advanced.get("bot-presence") : null;
+        if (sectionValue != null && !(sectionValue instanceof ConfigurationSection)) {
+            errors.add("bot-presence must be a configuration section.");
+        }
+        String status = readStringFrom(
+                advanced, "bot-presence.status", null, defaults.status(), errors)
+                .trim().toLowerCase(Locale.ROOT);
+        if (!Set.of("online", "idle", "dnd", "invisible", "offline").contains(status)) {
+            errors.add("bot-presence.status must be online, idle, dnd, invisible, or offline.");
+            status = defaults.status();
+        }
+
+        String activity = readStringFrom(
+                advanced, "bot-presence.activity", null, defaults.activity(), errors)
+                .trim().toLowerCase(Locale.ROOT);
+        if (!Set.of("none", "playing", "watching", "listening", "competing", "streaming")
+                .contains(activity)) {
+            errors.add("bot-presence.activity must be none, playing, watching, listening, competing, or streaming.");
+            activity = defaults.activity();
+        }
+
+        String text = readStringFrom(
+                advanced, "bot-presence.text", null, defaults.text(), errors).trim();
+        if (text.length() > 128) {
+            errors.add("bot-presence.text must be 128 characters or fewer.");
+        }
+        if (text.isBlank() && !"none".equals(activity)) {
+            errors.add("bot-presence.text must not be blank unless bot-presence.activity is none.");
+        }
+
+        String streamUrl = readStringFrom(
+                advanced, "bot-presence.stream-url", null, "", errors).trim();
+        if ("streaming".equals(activity) && !isHttpUrl(streamUrl)) {
+            errors.add("bot-presence.stream-url must be an HTTP(S) URL when activity is streaming.");
+        }
+        return new BotPresenceSettings(status, activity, text, streamUrl);
+    }
+
+    private static boolean isHttpUrl(String value) {
+        try {
+            URI uri = URI.create(value);
+            return ("http".equalsIgnoreCase(uri.getScheme())
+                    || "https".equalsIgnoreCase(uri.getScheme()))
+                    && uri.getHost() != null
+                    && !uri.getHost().isBlank();
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
     }
 
     private static String legacyToModularMessageKey(String legacyKey) {

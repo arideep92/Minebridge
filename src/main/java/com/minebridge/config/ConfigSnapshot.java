@@ -30,7 +30,8 @@ public record ConfigSnapshot(
         ConfigManager.StartupSettings startup,
         boolean deathsEnabled,
         boolean advancementsEnabled,
-        ConfigManager.IntegrationsSettings integrations) {
+        ConfigManager.IntegrationsSettings integrations,
+        ConfigManager.BotPresenceSettings botPresence) {
 
     public ConfigSnapshot {
         mode = mode == null ? IntegrationMode.BOT : mode;
@@ -49,6 +50,39 @@ public record ConfigSnapshot(
         notifications = notifications == null ? ConfigManager.NotificationSettings.defaultSettings() : notifications;
         startup = startup == null ? ConfigManager.StartupSettings.defaultSettings() : startup;
         integrations = integrations == null ? ConfigManager.IntegrationsSettings.defaultSettings() : integrations;
+        botPresence = botPresence == null ? ConfigManager.BotPresenceSettings.defaultSettings() : botPresence;
+    }
+
+    public ConfigSnapshot(
+            IntegrationMode mode,
+            String botToken,
+            String channelId,
+            boolean chatEnabled,
+            boolean eventsEnabled,
+            Map<String, String> messages,
+            boolean serverStatusEnabled,
+            boolean playerListEnabled,
+            ConfigManager.DeathSettings deathMessages,
+            ConfigManager.AchievementSettings achievements,
+            ConfigManager.DiscordEventsSettings discordEvents,
+            ConfigManager.WebhookSettings webhook,
+            String serverName,
+            ConfigManager.EmbedFooterSettings embedFooter,
+            boolean updateCheckerEnabled,
+            ConfigManager.CrossWorldSettings crossWorld,
+            ConfigManager.HybridSettings hybrid,
+            ConfigManager.ChatFormattingSettings chatFormatting,
+            ConfigManager.NotificationSettings notifications,
+            ConfigManager.StartupSettings startup,
+            boolean deathsEnabled,
+            boolean advancementsEnabled,
+            ConfigManager.IntegrationsSettings integrations) {
+        this(mode, botToken, channelId, chatEnabled, eventsEnabled, messages,
+                serverStatusEnabled, playerListEnabled, deathMessages, achievements,
+                discordEvents, webhook, serverName, embedFooter, updateCheckerEnabled,
+                crossWorld, hybrid, chatFormatting, notifications, startup,
+                deathsEnabled, advancementsEnabled, integrations,
+                ConfigManager.BotPresenceSettings.defaultSettings());
     }
 
     public ConfigSnapshot(
@@ -168,7 +202,8 @@ public record ConfigSnapshot(
                 s.startup(),
                 s.deathsEnabled(),
                 s.advancementsEnabled(),
-                s.integrations()
+                s.integrations(),
+                s.botPresence()
         );
     }
 
@@ -200,7 +235,8 @@ public record ConfigSnapshot(
                 startup,
                 deathsEnabled,
                 advancementsEnabled,
-                integrations
+                integrations,
+                botPresence
         );
     }
 }

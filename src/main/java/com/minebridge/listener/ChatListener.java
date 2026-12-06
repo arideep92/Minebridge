@@ -317,7 +317,7 @@ public final class ChatListener implements Listener {
             String resolvedAvatar;
             if (SkinAvatarService.isDefaultOrCrafatar(avatarTemplate)) {
                 resolvedAvatar = webhook != null
-                        ? webhook.resolvePlayerAvatarUrl(player.getUniqueId())
+                        ? webhook.resolvePlayerAvatarUrl(player.getUniqueId(), player.getName())
                         : skinAvatarService.getPlayerAvatar(player.getUniqueId(), "");
             } else {
                 resolvedAvatar = skinAvatarService.getAvatarUrl(

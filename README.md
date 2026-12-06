@@ -22,7 +22,7 @@ MineBridge is a lightweight, reliable Minecraft–Discord integration plugin for
   - Zero automatic transport failover that risks duplicate messages.
 - **DiscordSRV-Inspired Chat Integration & Webhook Redesign**:
   - **Bidirectional Markdown Translation**: Translates Minecraft formatting codes (`&`, `§`, hex) into Discord Markdown (`**bold**`, `*italic*`, `__underline__`, `~~strike~~`, `||spoiler||`), and translates Discord Markdown into Minecraft chat codes. Raw `§` characters from Discord users are stripped to prevent color injection or rank spoofing.
-  - **Skin Avatar Resolution (`SkinAvatarService`)**: Dynamic player skin avatar resolution via Crafatar (`https://crafatar.com/avatars/{uuid}?overlay`) using player UUIDs with a bounded in-memory TTL cache (60m TTL, max 2000 entries) and safe server fallback.
+  - **Skin Avatar Resolution (`SkinAvatarService`)**: Dynamic player skin avatars use the player name for webhook deliveries so offline/cracked UUIDs still resolve, with Crafatar UUID URLs retained for name-less callers, a bounded in-memory TTL cache (60m TTL, max 2000 entries), and safe server fallback.
   - **Long Webhook Message Splitting (`WebhookMessageSplitter`)**: Splits messages exceeding 2000 characters along natural line and word boundaries while preserving formatting styles across segment boundaries and preventing broken UTF-16 surrogate pairs / emojis.
   - **Webhook Identity & Payload Sanitization**: Enforces 1–80 char usernames, defuses mass mentions (`@everyone`, `@here`), prevents disallowed names ("clyde"), and validates avatar URLs.
   - **Discord Attachments & Inbound Polish**: Relays readable file upload links (e.g. `[image.png]`) from Discord into Minecraft, with expanded placeholders (`{channel}`, `{nickname}`, `{uuid}`).
@@ -42,7 +42,8 @@ MineBridge is a lightweight, reliable Minecraft–Discord integration plugin for
   - Categorized death announcements (player kills, mob kills, environmental damage, void, explosions) with customizable Discord embeds.
   - Advancement and challenge completion announcements with tier-aware embeds.
 - **Customizable Appearance**:
-  - Dynamic Minecraft player skin avatars for Discord webhooks (chat, player joins/leaves, deaths, advancements/challenges) with Crafatar integration.
+  - Dynamic Minecraft player skin avatars for Discord webhooks (chat, player joins/leaves, deaths, advancements/challenges), including support for offline/cracked player UUIDs.
+  - Configurable Discord bot presence and activity in `advanced.yml`, with player-count and server-name placeholders.
   - Customizable embed footer text and icon URLs.
   - Server name placeholder `{server}` across templates and footers.
 - **Optional Compatibility Integrations**:
@@ -63,6 +64,29 @@ MineBridge is a lightweight, reliable Minecraft–Discord integration plugin for
 
 > [!IMPORTANT]
 > **WEBHOOK Mode is strictly outbound (Minecraft → Discord).** Discord chat messages cannot be received or relayed into Minecraft in WEBHOOK mode. If you require two-way chat synchronization, use **BOT Mode**.
+
+## Configuration Quick Guide
+
+MineBridge creates four YAML files in the plugin data folder:
+
+- `config.yml`: integration mode, bot/webhook credentials, server name, and global feature switches.
+- `events.yml`: per-event switches and Discord channel overrides.
+- `messages.yml`: join/leave text, chat formats, and other message templates.
+- `advanced.yml`: webhook identity/avatar, bot presence, formatting options, and optional integrations.
+
+Bot presence is available only when the Discord bot gateway is active (BOT or HYBRID mode). Supported statuses are `online`, `idle`, `dnd`, `invisible`, and `offline`. For example, in `advanced.yml`:
+
+```yaml
+bot-presence:
+  status: dnd
+  activity: watching
+  text: "%online% players on %server%"
+  stream-url: ""
+```
+
+Use `playing`, `watching`, `listening`, `competing`, `streaming`, or `none` for `activity`. `%online%` and `%max%` refresh once per minute; `%server%` uses `server.name` from `config.yml`. Streaming requires an HTTP(S) `stream-url`. For cracked/offline accounts, keep the default name-based webhook avatar or set `webhook.avatar-url` to a provider template such as `https://mc-heads.net/avatar/{player}/100`.
+
+Player join/leave delivery is controlled by `features.join-leave` in `config.yml` and the per-event switches in `events.yml`. Edit the embed descriptions in `messages.yml`; turn off `player-events.embeds.enabled` in `events.yml` to send those messages without embeds. Apply YAML changes with `/minebridge reload`.
 
 ---
 

@@ -35,12 +35,31 @@ formatting:
 webhook:
   # Webhook display username. Supports: {player}, {nickname}, {server}, {prefix}, {suffix}, {world}, {world_alias}, {uuid}
   username: "{prefix}{player}"
-  # Webhook author avatar URL. Supports: {player}, {uuid}, {server}
-  avatar-url: "https://crafatar.com/avatars/{uuid}?overlay"
+  # Avatar URL template. Supports: {player}, {uuid}, {server}.
+  # Name-based avatars also work with offline/cracked UUIDs. The built-in default is name-based.
+  # Example for a UUID-based provider: "https://crafatar.com/avatars/{uuid}?overlay"
+  avatar-url: "https://mc-heads.net/avatar/{player}/100"
 
 hybrid:
   # Transport for event notifications in HYBRID mode: WEBHOOK (default) or BOT.
   event-delivery: WEBHOOK
+
+# Discord bot presence applies to BOT and HYBRID modes (WEBHOOK mode has no bot connection).
+bot-presence:
+  # Bot status: online, idle, dnd (Do Not Disturb), invisible, or offline.
+  status: online
+  # Activity type: none (hide activity), playing, watching, listening, competing, or streaming.
+  activity: playing
+  # Activity text (maximum 128 characters).
+  # Placeholders: %online% = current online players, %max% = max players, %server% = server.name in config.yml.
+  # Player-count placeholders refresh once per minute.
+  text: "Minecraft"
+  # Required only for streaming; must be an HTTP(S) URL.
+  stream-url: ""
+  # Example:
+  # status: dnd
+  # activity: watching
+  # text: "%online% players on %server%"
 
 embeds:
   footer:

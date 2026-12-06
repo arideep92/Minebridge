@@ -5,6 +5,42 @@ versioning: breaking configuration or command changes require a major release;
 backward-compatible features use a minor release; compatible fixes use a patch
 release.
 
+## [1.4.3] - 2026-12-06
+
+### Added
+
+- **Discord Bot Presence & Activity Status (`DiscordService`, `ConfigManager`, `ConfigSnapshot`)**:
+  - Added `bot-presence` configuration in `advanced.yml` (`status`, `activity`, `text`, `stream-url`) with schema validation in `ConfigManager.BotPresenceSettings` and snapshot propagation via `ConfigSnapshot`.
+  - Applied configurable Discord `OnlineStatus` (`online`, `idle`, `dnd`, `invisible`, `offline`) and `Activity` (`none`, `playing`, `watching`, `listening`, `competing`, `streaming`) across `BOT` and `HYBRID` modes, with `%online%`, `%max%`, and `%server%` placeholder expansion and 60-second periodic player-count refreshes (`startPresenceRefresh`, `refreshPresence`, `cancelPresenceRefresh`).
+  - Added regression coverage in `DiscordServicePresenceTest`, `ConfigManagerSettingsTest`, and `DefaultModularConfigIntegrityTest`.
+- **Contributor & Engineering Reference (`AGENT.md`)**:
+  - Added `AGENT.md` documenting build tooling, offline test commands, verification standards, and package layout.
+
+### Fixed
+
+- **Cracked / Offline Player Webhook Avatars (`SkinAvatarService`, `WebhookService`, `ChatListener`, `PlayerEventListener`, `DiscordDeathNotifier`, `AdvancementAnnouncementManager`, `DiscordEventNotifier`)**:
+  - Added player-name-based avatar resolution (`SkinAvatarService.PLAYER_NAME_AVATAR_TEMPLATE` at `https://mc-heads.net/avatar/{player}/100` and `getPlayerAvatar(UUID, String, String)`) so offline/cracked UUIDs resolve player avatars in webhook mode while retaining Crafatar UUID lookup for name-less callers.
+  - Updated `SkinAvatarService` cache keys to `CacheKey(uuid, playerName, template, serverName)` so cached entries do not collide across player names or templates.
+  - Wired player names through `resolvePlayerAvatarUrl`, `sendPlayer`, `sendPlayerEmbed`, and `DiscordEventNotifier.send(...)` across chat, join/leave, death, and advancement notifications, changed default `webhook.avatar-url` in `advanced.yml` to `https://mc-heads.net/avatar/{player}/100`, and added coverage in `WebhookPlayerAvatarTest`.
+- **Legacy Join, First-Join, and Leave Embed Restoration (`DiscordEmbedFactory`, `WebhookService`)**:
+  - Restored the classic embed layout for `PLAYER JOINED`, `WELCOME TO THE SERVER`, and `PLAYER LEFT` notifications featuring inline `Player` and `Status` fields (`Online` / `Offline`), timestamps, and `DEFAULT_FOOTER = "MineBridge | Minecraft Events"` (preserved on player lifecycle embeds via `WebhookService.isPlayerLifecycleEmbed(...)`).
+  - Updated embed and redesign regression tests (`DiscordEmbedFactoryTest`, `DiscordSrvRedesignTest`, `MinimalisticNotificationRedesignTest`, `DiscordEventRoutingTest`, `PhaseBConfigAndEventsRegressionTest`, `PhaseCArchitectureAndLifecycleTest`).
+- **Asynchronous Player Chat Main-Thread Dispatch (`ChatListener`, `LifecycleManager`, `MineBridgePlugin`)**:
+  - Added `MineBridgePlugin`-aware `LifecycleManager` constructors to supply the active plugin to `ChatListener` while preserving backward-compatible overloads.
+  - Updated `ChatListener.onPlayerChat()` to dispatch asynchronous `AsyncPlayerChatEvent` processing onto the Bukkit main thread via `mainThreadScheduler` before invoking `processPlayerChatEvent()`, logging warnings on `IllegalPluginAccessException` or unavailable server scheduler, with unit tests in `ChatListenerTest`.
+- **Update Notification Scheduler Error Handling (`MineBridgePlugin`)**:
+  - Separated `IllegalPluginAccessException` (shutdown/disabled state, ignored) from `NoSuchMethodError` during startup `UpdateChecker` notification scheduling so missing scheduler APIs log a warning instead of calling `getServer().getOnlinePlayers()` off-thread.
+- **Webhook HTTP 429 Max-Retry State Cleanup (`WebhookService`)**:
+  - Explicitly cleared `pendingRetry = null` when Discord HTTP `429` webhook delivery exceeds `MAX_RETRIES`, ensuring dropped payloads leave no stale retry state.
+- **Merge Conflict & Resource Sync (`bin/main/`)**:
+  - Merged `origin/main` and `fix/update-checker-release` cleanly into `feat/webhook-discord-status` with zero conflict markers, and synchronized `bin/main/` YAML and `plugin.yml` files with `src/main/resources/`.
+
+### Changed
+
+- **Configuration Documentation & Gradle Wrapper (`config.yml`, `advanced.yml`, `events.yml`, `messages.yml`, `README.md`, `gradle/wrapper/gradle-wrapper.properties`)**:
+  - Added the Configuration Quick Guide and updated `README.md` and modular YAML comments for `bot-presence`, lifecycle embeds, and cracked/offline webhook avatar configuration.
+  - Pinned the Gradle Wrapper (`gradle-wrapper.properties`) to `gradle-8.14.6-bin.zip` for compatibility with `com.gradleup.shadow` `8.3.6`.
+
 ## [1.4.2] - 2026-11-30
 
 ### Fixed  

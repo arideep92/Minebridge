@@ -532,7 +532,7 @@ class PhaseBConfigAndEventsRegressionTest {
     }
 
     @Test
-    void mb005BotModeDefaultJoinLeaveRemainsCompactAuthorOnly() throws Exception {
+    void mb005BotModeDefaultJoinLeaveUsesLifecycleEmbedFormat() throws Exception {
         YamlConfiguration cfg = bundled("/config.yml");
         cfg.set("discord.mode", "BOT");
         cfg.set("discord.bot-token", BOT_TOKEN);
@@ -553,12 +553,13 @@ class PhaseBConfigAndEventsRegressionTest {
                 .getEmbeds().get(0);
         MessageEmbed leaveEmbed = ((net.dv8tion.jda.api.utils.messages.MessageCreateData) bot.sentPayloads().get(1))
                 .getEmbeds().get(0);
-        assertTrue(joinEmbed.getDescription() == null || joinEmbed.getDescription().isBlank(),
-                "Default returning join embed should stay compact author-only");
-        assertTrue(leaveEmbed.getDescription() == null || leaveEmbed.getDescription().isBlank(),
-                "Default leave embed should stay compact author-only");
-        assertTrue(joinEmbed.getAuthor().getName().contains("Alex joined"));
-        assertTrue(leaveEmbed.getAuthor().getName().contains("Alex left"));
+        assertEquals("PLAYER JOINED", joinEmbed.getTitle());
+        assertTrue(joinEmbed.getDescription().contains("joined the server"));
+        assertEquals("PLAYER LEFT", leaveEmbed.getTitle());
+        assertTrue(leaveEmbed.getDescription().contains("left the server"));
+        assertEquals("Alex", joinEmbed.getFields().get(0).getValue());
+        assertEquals("Online", joinEmbed.getFields().get(1).getValue());
+        assertEquals("Offline", leaveEmbed.getFields().get(1).getValue());
 
         // Verify empty-map fallback safety when template key absent
         String fallbackDesc = "Welcome NewPlayer to the server!";
