@@ -48,7 +48,6 @@ public final class WebhookService {
     private final Consumer<String> warningLogger;
     private final BlockingMessageQueue outgoingQueue;
     private final AtomicLong outgoingDropped = new AtomicLong(0);
-    private final AtomicReference<Call> activeCall = new AtomicReference<>();
     private final RateLimitedDiagnostics diagnostics =
             new RateLimitedDiagnostics(DEFAULT_DIAGNOSTIC_INTERVAL_NANOS);
     private final SkinAvatarService skinAvatarService;
@@ -130,25 +129,12 @@ public final class WebhookService {
     }
 
     public synchronized void stop() {
-<<<<<<< HEAD
         synchronized (enqueueLock) {
             if (stopping && "STOPPED".equals(state)) {
                 return;
             }
             stopping = true;
             state = "STOPPED";
-=======
-        stopping = true;
-        state = "STOPPED";
-        outgoingQueue.close();
-        Call call = activeCall.get();
-        if (call != null) {
-            call.cancel();
-        }
-        if (backgroundExecutor != null) {
-            backgroundExecutor.shutdownNow();
-            backgroundExecutor = null;
->>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
         }
 
         long deadlineNanos = System.nanoTime() + SHUTDOWN_DRAIN_TIMEOUT_NANOS;
@@ -536,7 +522,6 @@ public final class WebhookService {
                 .post(body)
                 .build();
 
-<<<<<<< HEAD
         Call call = callFactory.newCall(request);
         activeCall.set(call);
         if (shutdownTimedOut) {
@@ -580,53 +565,16 @@ public final class WebhookService {
                     if (shutdownTimedOut) {
                         return false;
                     }
-=======
-        Call call = null;
-        try {
-            call = callFactory.newCall(request);
-            activeCall.set(call);
-            if (stopping) {
-                call.cancel();
-            }
-
-            try (Response response = call.execute()) {
-                if (stopping) {
-                    outgoingDropped.incrementAndGet();
-                    pendingRetry = null;
-                    return;
-                }
-                int code = response.code();
-                if (code >= 200 && code < 300) {
-                    pendingRetry = null;
-                    state = "READY";
-                    return;
-                }
-
-                String responseBody = "";
-                if (response.body() != null) {
-                    try {
-                        responseBody = response.body().string();
-                    } catch (IOException ignored) {
-                    }
-                }
-
-                if (code == 429) {
-                    long retryAfterMs = parseRetryAfterMs(response, responseBody);
->>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
                     rateLimitDeadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(retryAfterMs);
                     if (item.attemptCount() < MAX_RETRIES) {
                         pendingRetry = new RetryItem(item.payloadJson(), item.attemptCount() + 1);
                     } else {
                         outgoingDropped.incrementAndGet();
-<<<<<<< HEAD
-=======
                         pendingRetry = null;
->>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
                         warnRateLimited("webhook-rate-limited",
                                 "Discord webhook rate limit exceeded max retries; message dropped (retryAfterMs="
                                         + retryAfterMs + ").");
                     }
-<<<<<<< HEAD
                 }
                 return true;
             }
@@ -705,54 +653,6 @@ public final class WebhookService {
                         outgoingDropped.incrementAndGet();
                     }
                 }
-=======
-                    return;
-                }
-
-                if (code == 400) {
-                    outgoingDropped.incrementAndGet();
-                    pendingRetry = null;
-                    warnRateLimited("webhook-bad-request",
-                            "Discord rejected webhook payload (HTTP 400 Bad Request); message dropped.");
-                    return;
-                }
-
-                if (code == 401 || code == 404) {
-                    outgoingDropped.incrementAndGet();
-                    pendingRetry = null;
-                    state = "INVALID_WEBHOOK";
-                    warnRateLimited("webhook-unauthorized",
-                            "Discord webhook destination returned HTTP " + code
-                                    + "; verify webhook URL exists and is active. No token was logged.");
-                    return;
-                }
-
-                if (code >= 500) {
-                    handleTemporaryFailure(item, "Discord webhook server error (HTTP " + code + ")");
-                    return;
-                }
-
-                outgoingDropped.incrementAndGet();
-                pendingRetry = null;
-                warnRateLimited("webhook-error", "Discord webhook request failed with unexpected HTTP " + code + ".");
-            }
-        } catch (IOException exception) {
-            if (stopping) {
-                outgoingDropped.incrementAndGet();
-                pendingRetry = null;
-            } else {
-                handleTemporaryFailure(item, "Network error during Discord webhook request ("
-                        + exception.getClass().getSimpleName() + ")");
-            }
-        } catch (RuntimeException exception) {
-            outgoingDropped.incrementAndGet();
-            pendingRetry = null;
-            warnRateLimited("webhook-exception", "Unexpected error dispatching Discord webhook ("
-                    + exception.getClass().getSimpleName() + ").");
-        } finally {
-            if (call != null) {
-                activeCall.compareAndSet(call, null);
->>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
             }
         }
     }

@@ -110,6 +110,7 @@ public final class LifecycleManager {
             Consumer<String> warningLogger,
             LongSupplier uptimeSupplier) {
         this(
+                null,
                 configManager,
                 null,
                 chatMetadataService,
@@ -136,16 +137,10 @@ public final class LifecycleManager {
             Consumer<String> warningLogger,
             LongSupplier uptimeSupplier) {
         this(
-<<<<<<< HEAD
-                configManager,
-                candidateSupplier,
-                new ChatMetadataService(luckPermsHook, null, null, null, null),
-=======
                 null,
                 configManager,
                 candidateSupplier,
-                luckPermsHook,
->>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
+                new ChatMetadataService(luckPermsHook, null, null, null, null),
                 discordServiceFactory,
                 webhookServiceFactory,
                 asyncRunner,
@@ -157,16 +152,10 @@ public final class LifecycleManager {
     }
 
     public LifecycleManager(
-<<<<<<< HEAD
-            ConfigManager configManager,
-            Supplier<ConfigManager.Candidate> candidateSupplier,
-            ChatMetadataService chatMetadataService,
-=======
             MineBridgePlugin plugin,
             ConfigManager configManager,
             Supplier<ConfigManager.Candidate> candidateSupplier,
             LuckPermsHook luckPermsHook,
->>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
             Function<ConfigManager, DiscordService> discordServiceFactory,
             Function<ConfigManager, WebhookService> webhookServiceFactory,
             Consumer<Runnable> asyncRunner,
@@ -175,10 +164,62 @@ public final class LifecycleManager {
             Consumer<String> infoLogger,
             Consumer<String> warningLogger,
             LongSupplier uptimeSupplier) {
-<<<<<<< HEAD
-=======
+        this(
+                plugin,
+                configManager,
+                candidateSupplier,
+                new ChatMetadataService(luckPermsHook, null, null, null, null),
+                discordServiceFactory,
+                webhookServiceFactory,
+                asyncRunner,
+                botSchedulerStarter,
+                botSchedulerCanceler,
+                infoLogger,
+                warningLogger,
+                uptimeSupplier);
+    }
+
+    public LifecycleManager(
+            ConfigManager configManager,
+            Supplier<ConfigManager.Candidate> candidateSupplier,
+            ChatMetadataService chatMetadataService,
+            Function<ConfigManager, DiscordService> discordServiceFactory,
+            Function<ConfigManager, WebhookService> webhookServiceFactory,
+            Consumer<Runnable> asyncRunner,
+            Runnable botSchedulerStarter,
+            Runnable botSchedulerCanceler,
+            Consumer<String> infoLogger,
+            Consumer<String> warningLogger,
+            LongSupplier uptimeSupplier) {
+        this(
+                null,
+                configManager,
+                candidateSupplier,
+                chatMetadataService,
+                discordServiceFactory,
+                webhookServiceFactory,
+                asyncRunner,
+                botSchedulerStarter,
+                botSchedulerCanceler,
+                infoLogger,
+                warningLogger,
+                uptimeSupplier);
+    }
+
+    public LifecycleManager(
+            MineBridgePlugin plugin,
+            ConfigManager configManager,
+            Supplier<ConfigManager.Candidate> candidateSupplier,
+            ChatMetadataService chatMetadataService,
+            Function<ConfigManager, DiscordService> discordServiceFactory,
+            Function<ConfigManager, WebhookService> webhookServiceFactory,
+            Consumer<Runnable> asyncRunner,
+            Runnable botSchedulerStarter,
+            Runnable botSchedulerCanceler,
+            Consumer<String> infoLogger,
+            Consumer<String> warningLogger,
+            LongSupplier uptimeSupplier) {
         this.plugin = plugin;
->>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
         this.configManager = configManager;
         this.candidateSupplier = candidateSupplier != null
                 ? candidateSupplier
@@ -218,7 +259,7 @@ public final class LifecycleManager {
                 eventNotifier = new DiscordEventNotifier(discordService, webhookService, configManager);
             }
             if (chatListener == null) {
-                chatListener = new ChatListener(null, discordService, webhookService, configManager, chatMetadataService);
+                chatListener = new ChatListener(plugin, discordService, webhookService, configManager, chatMetadataService);
             }
             return;
         }
@@ -297,11 +338,7 @@ public final class LifecycleManager {
         }
 
         if (chatListener == null) {
-<<<<<<< HEAD
-            chatListener = new ChatListener(null, discordService, webhookService, configManager, chatMetadataService);
-=======
-            chatListener = new ChatListener(plugin, discordService, webhookService, configManager, luckPermsHook);
->>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
+            chatListener = new ChatListener(plugin, discordService, webhookService, configManager, chatMetadataService);
         } else {
             chatListener.updateServices(discordService, webhookService);
         }

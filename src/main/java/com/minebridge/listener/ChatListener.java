@@ -16,12 +16,8 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
-<<<<<<< HEAD
 import org.bukkit.event.player.PlayerQuitEvent;
-=======
-import org.bukkit.entity.Player;
 import org.bukkit.plugin.IllegalPluginAccessException;
->>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
 
 import java.time.Instant;
 import java.util.function.Consumer;
@@ -33,14 +29,9 @@ public final class ChatListener implements Listener {
     private final ChatMetadataService chatMetadata;
     private final ChatDeduplicator deduplicator;
     private final SkinAvatarService skinAvatarService;
+    private final Consumer<Runnable> mainThreadScheduler;
     private volatile DiscordService discord;
     private volatile WebhookService webhook;
-<<<<<<< HEAD
-=======
-    private final ConfigManager config;
-    private final LuckPermsHook luckPerms;
-    private final Consumer<Runnable> mainThreadScheduler;
->>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
 
     public ChatListener(MineBridgePlugin plugin, DiscordService discord, ConfigManager config) {
         this(plugin, discord, null, config, new ChatMetadataService(), new ChatDeduplicator());
@@ -80,23 +71,33 @@ public final class ChatListener implements Listener {
             WebhookService webhook,
             ConfigManager config,
             LuckPermsHook luckPerms) {
-<<<<<<< HEAD
         this(plugin, discord, webhook, config, new ChatMetadataService(luckPerms, null, null, null, null), new ChatDeduplicator());
     }
 
-    public ChatListener(
-=======
-        this(plugin, discord, webhook, config, luckPerms, null);
-    }
-
     ChatListener(
->>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
             MineBridgePlugin plugin,
             DiscordService discord,
             WebhookService webhook,
             ConfigManager config,
             LuckPermsHook luckPerms,
-<<<<<<< HEAD
+            Consumer<Runnable> mainThreadScheduler) {
+        this(
+                plugin,
+                discord,
+                webhook,
+                config,
+                new ChatMetadataService(luckPerms, null, null, null, null),
+                new ChatDeduplicator(),
+                new SkinAvatarService(),
+                mainThreadScheduler);
+    }
+
+    public ChatListener(
+            MineBridgePlugin plugin,
+            DiscordService discord,
+            WebhookService webhook,
+            ConfigManager config,
+            LuckPermsHook luckPerms,
             ChatDeduplicator deduplicator) {
         this(plugin, discord, webhook, config, new ChatMetadataService(luckPerms, null, null, null, null), deduplicator);
     }
@@ -138,25 +139,30 @@ public final class ChatListener implements Listener {
             ChatMetadataService chatMetadata,
             ChatDeduplicator deduplicator,
             SkinAvatarService skinAvatarService) {
-=======
+        this(plugin, discord, webhook, config, chatMetadata, deduplicator, skinAvatarService, null);
+    }
+
+    ChatListener(
+            MineBridgePlugin plugin,
+            DiscordService discord,
+            WebhookService webhook,
+            ConfigManager config,
+            ChatMetadataService chatMetadata,
+            ChatDeduplicator deduplicator,
+            SkinAvatarService skinAvatarService,
             Consumer<Runnable> mainThreadScheduler) {
->>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
         this.plugin = plugin;
         this.discord = discord;
         this.webhook = webhook;
         this.config = config;
-<<<<<<< HEAD
         this.chatMetadata = chatMetadata != null ? chatMetadata : new ChatMetadataService();
         this.deduplicator = deduplicator != null ? deduplicator : new ChatDeduplicator();
         this.skinAvatarService = skinAvatarService != null ? skinAvatarService : new SkinAvatarService();
-=======
-        this.luckPerms = luckPerms != null ? luckPerms : new LuckPermsHook();
         this.mainThreadScheduler = mainThreadScheduler != null
                 ? mainThreadScheduler
-                : (plugin != null
+                : (plugin != null && plugin.getServer() != null
                         ? task -> plugin.getServer().getScheduler().runTask(plugin, task)
                         : null);
->>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
     }
 
     public void updateServices(DiscordService discord, WebhookService webhook) {
@@ -164,7 +170,6 @@ public final class ChatListener implements Listener {
         this.webhook = webhook;
     }
 
-<<<<<<< HEAD
     public SkinAvatarService getSkinAvatarService() {
         return skinAvatarService;
     }
@@ -187,53 +192,36 @@ public final class ChatListener implements Listener {
             return;
         }
 
-        if (config == null || !config.chatEnabled()) {
-            return;
-        }
-=======
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onPlayerChat(AsyncPlayerChatEvent event) {
-        if (event == null || event.isCancelled()) {
-            return;
-        }
-
-        Player player = event.getPlayer();
-        String message = event.getMessage();
-        Runnable relay = () -> relayChat(player, message);
+        Runnable processEvent = () -> processPlayerChatEvent(event);
         if (event.isAsynchronous()) {
-            if (mainThreadScheduler == null) {
-                if (plugin != null) {
-                    plugin.getLogger().warning(
-                            "Could not relay asynchronous player chat because the server scheduler is unavailable.");
+            if (mainThreadScheduler != null) {
+                try {
+                    mainThreadScheduler.accept(processEvent);
+                } catch (IllegalPluginAccessException ignored) {
+                    if (plugin != null) {
+                        plugin.getLogger().warning(
+                                "Could not schedule asynchronous player chat for the main thread.");
+                    }
                 }
                 return;
             }
-            try {
-                mainThreadScheduler.accept(relay);
-            } catch (IllegalPluginAccessException ignored) {
-                if (plugin != null) {
-                    plugin.getLogger().warning(
-                            "Could not schedule asynchronous player chat for the main thread.");
-                }
+            if (plugin != null) {
+                plugin.getLogger().warning(
+                        "Could not relay asynchronous player chat because the server scheduler is unavailable.");
+                return;
             }
-            return;
         }
 
-        relay.run();
+        processEvent.run();
     }
 
-    private void relayChat(Player player, String message) {
-        if (player == null || config == null || !config.chatEnabled()) {
+    private void processPlayerChatEvent(AsyncPlayerChatEvent event) {
+        if (event.isCancelled()) {
             return;
         }
-
-        String template = config.message(
-                "messages.minecraft-to-discord", "**{player}**: {message}");
-        ConfigManager.Settings current = config.currentSettings();
-        String server = current.serverName();
-        String playerName = player.getName();
-        String prefix = luckPerms.getPrefix(player);
->>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
+        if (config == null || !config.chatEnabled()) {
+            return;
+        }
 
         ConfigManager.CrossWorldSettings crossWorld = config.currentSettings() != null
                 ? config.currentSettings().crossWorld()
@@ -315,7 +303,6 @@ public final class ChatListener implements Listener {
             ConfigManager.WebhookSettings webhookSettings = current.webhook();
             String usernameTemplate = webhookSettings != null && !webhookSettings.username().isBlank()
                     ? webhookSettings.username()
-<<<<<<< HEAD
                     : "{prefix}{player}";
             usernameTemplate = chatMetadata.applyPlaceholders(player, usernameTemplate);
 
@@ -341,25 +328,6 @@ public final class ChatListener implements Listener {
                     template,
                     player.getName(),
                     nickname,
-=======
-                    : "{player}";
-            String resolvedUsername = usernameTemplate
-                    .replace("{player}", playerName)
-                    .replace("{server}", server != null ? server : "")
-                    .replace("{prefix}", prefix);
-
-            String avatarTemplate = webhookSettings != null && !webhookSettings.avatarUrl().isBlank()
-                    ? webhookSettings.avatarUrl()
-                    : "";
-            String resolvedAvatar = avatarTemplate.isBlank() ? "" : avatarTemplate
-                    .replace("{player}", playerName)
-                    .replace("{server}", server != null ? server : "")
-                    .replace("{prefix}", prefix);
-
-            relayIfNonBlank(
-                    template,
-                    playerName,
->>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
                     message,
                     Instant.now().toString(),
                     server,
@@ -376,12 +344,8 @@ public final class ChatListener implements Listener {
             }
             relayIfNonBlank(
                     template,
-<<<<<<< HEAD
                     player.getName(),
                     nickname,
-=======
-                    playerName,
->>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
                     message,
                     Instant.now().toString(),
                     server,

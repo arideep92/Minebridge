@@ -1,29 +1,24 @@
 package com.minebridge.listener;
 
 import com.minebridge.config.ConfigManager;
-<<<<<<< HEAD
 import com.minebridge.discord.DiscordService;
 import com.minebridge.discord.IntegrationMode;
 import com.minebridge.discord.WebhookService;
 import com.minebridge.hook.LuckPermsHook;
 import org.bukkit.Server;
-=======
-import com.minebridge.hook.LuckPermsHook;
->>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
-<<<<<<< HEAD
-import java.util.*;
-=======
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
->>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -153,10 +148,85 @@ class ChatListenerTest {
         assertEquals(List.of("[SMP] **Alex**: I love {server} with {prefix}"), sent);
     }
 
-<<<<<<< HEAD
     // =========================================================================
     // Strict Global-Chat Synchronization End-to-End Tests
     // =========================================================================
+
+    @Test
+    void dispatchesAsyncPlayerAccessToTheMainThread() {
+        AtomicInteger playerApiCalls = new AtomicInteger();
+        java.util.concurrent.atomic.AtomicReference<Player> self =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        Server server = (Server) Proxy.newProxyInstance(
+                Server.class.getClassLoader(),
+                new Class<?>[]{Server.class},
+                (sProxy, sMethod, sArgs) -> "getOnlinePlayers".equals(sMethod.getName())
+                        ? List.of(self.get()) : null);
+        Player player = (Player) Proxy.newProxyInstance(
+                Player.class.getClassLoader(),
+                new Class<?>[] {Player.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getName" -> {
+                        playerApiCalls.incrementAndGet();
+                        yield "Alex";
+                    }
+                    case "getUniqueId" -> {
+                        playerApiCalls.incrementAndGet();
+                        yield UUID.fromString("00000000-0000-0000-0000-000000000001");
+                    }
+                    case "isOnline" -> true;
+                    case "hasMetadata" -> false;
+                    case "getMetadata" -> List.of();
+                    case "getServer" -> server;
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "equals" -> proxy == args[0];
+                    case "toString" -> "Alex";
+                    default -> null;
+                });
+        self.set(player);
+        List<Runnable> scheduledTasks = new ArrayList<>();
+        ChatListener listener = new ChatListener(
+                null,
+                null,
+                null,
+                new ConfigManager(null),
+                new LuckPermsHook(() -> false, ignored -> ""),
+                scheduledTasks::add);
+        AsyncPlayerChatEvent event = new AsyncPlayerChatEvent(true, player, "hello", new HashSet<>(Set.of(player)));
+
+        listener.onPlayerChat(event);
+
+        assertEquals(0, playerApiCalls.get());
+        assertEquals(1, scheduledTasks.size());
+
+        scheduledTasks.get(0).run();
+
+        assertTrue(playerApiCalls.get() > 0);
+    }
+
+    @Test
+    void doesNotScheduleCancelledAsyncChat() {
+        List<Runnable> scheduledTasks = new ArrayList<>();
+        ChatListener listener = new ChatListener(
+                null,
+                null,
+                null,
+                new ConfigManager(null),
+                new LuckPermsHook(() -> false, ignored -> ""),
+                scheduledTasks::add);
+        Player player = (Player) Proxy.newProxyInstance(
+                Player.class.getClassLoader(),
+                new Class<?>[] {Player.class},
+                (proxy, method, args) -> method.getName().equals("getUniqueId")
+                        ? UUID.fromString("00000000-0000-0000-0000-000000000001")
+                        : null);
+        AsyncPlayerChatEvent event = new AsyncPlayerChatEvent(true, player, "hello", Set.of(player));
+        event.setCancelled(true);
+
+        listener.onPlayerChat(event);
+
+        assertTrue(scheduledTasks.isEmpty());
+    }
 
     @Test
     void onPlayerChatRelaysLegitimateGlobalChat() {
@@ -190,70 +260,10 @@ class ChatListenerTest {
 
         Set<Player> recipients = new HashSet<>(online);
         AsyncPlayerChatEvent event = new AsyncPlayerChatEvent(true, alex, "Cancelled message", recipients);
-=======
-    @Test
-    void dispatchesAsyncPlayerAccessToTheMainThread() {
-        AtomicInteger playerApiCalls = new AtomicInteger();
-        Player player = (Player) Proxy.newProxyInstance(
-                Player.class.getClassLoader(),
-                new Class<?>[] {Player.class},
-                (proxy, method, args) -> switch (method.getName()) {
-                    case "getName" -> {
-                        playerApiCalls.incrementAndGet();
-                        yield "Alex";
-                    }
-                    case "getUniqueId" -> {
-                        playerApiCalls.incrementAndGet();
-                        yield UUID.fromString("00000000-0000-0000-0000-000000000001");
-                    }
-                    case "hashCode" -> System.identityHashCode(proxy);
-                    case "equals" -> proxy == args[0];
-                    case "toString" -> "Alex";
-                    default -> null;
-                });
-        List<Runnable> scheduledTasks = new ArrayList<>();
-        ChatListener listener = new ChatListener(
-                null,
-                null,
-                null,
-                new ConfigManager(null),
-                new LuckPermsHook(() -> false, ignored -> ""),
-                scheduledTasks::add);
-        AsyncPlayerChatEvent event = new AsyncPlayerChatEvent(true, player, "hello", Set.of(player));
-
-        listener.onPlayerChat(event);
-
-        assertEquals(0, playerApiCalls.get());
-        assertEquals(1, scheduledTasks.size());
-
-        scheduledTasks.get(0).run();
-
-        assertTrue(playerApiCalls.get() > 0);
-    }
-
-    @Test
-    void doesNotScheduleCancelledAsyncChat() {
-        List<Runnable> scheduledTasks = new ArrayList<>();
-        ChatListener listener = new ChatListener(
-                null,
-                null,
-                null,
-                new ConfigManager(null),
-                new LuckPermsHook(() -> false, ignored -> ""),
-                scheduledTasks::add);
-        Player player = (Player) Proxy.newProxyInstance(
-                Player.class.getClassLoader(),
-                new Class<?>[] {Player.class},
-                (proxy, method, args) -> method.getName().equals("getUniqueId")
-                        ? UUID.fromString("00000000-0000-0000-0000-000000000001")
-                        : null);
-        AsyncPlayerChatEvent event = new AsyncPlayerChatEvent(true, player, "hello", Set.of(player));
->>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
         event.setCancelled(true);
 
         listener.onPlayerChat(event);
 
-<<<<<<< HEAD
         assertEquals(0, discord.getStatus(0L).outgoingQueueSize(),
                 "Cancelled chat event must never be forwarded to Discord");
     }
@@ -444,8 +454,5 @@ class ChatListenerTest {
         );
         manager.commit(new ConfigManager.Candidate(settings, List.of()));
         return manager;
-=======
-        assertTrue(scheduledTasks.isEmpty());
->>>>>>> f55c3d6 (fixed webhook mode and some critical bugs)
     }
 }
