@@ -21,15 +21,15 @@ chat:
   discord-to-minecraft: "&8[&bDiscord&8] &7{player}&8: &f{message}"
 
 player:
-  # Join message template (for chat and simple alerts).
+  # Join embed description (or plain alert when player-events.embeds.enabled is false in events.yml).
   # Supported: {player}, {nickname}, {display_name}, {timestamp}, {server}, {prefix}, {suffix}, {world}, {world_alias}
   join: "🟢 **{player}** joined the server."
 
-  # Leave message template.
+  # Leave embed description or plain alert.
   # Supported: {player}, {nickname}, {display_name}, {timestamp}, {server}, {prefix}, {suffix}, {world}, {world_alias}
   leave: "🔴 **{player}** left the server."
 
-  # First-join welcome message template.
+  # First-join embed description or plain alert. This is used instead of 'join' for a player's first visit.
   # Supported: {player}, {nickname}, {display_name}, {timestamp}, {server}, {prefix}, {suffix}, {world}, {world_alias}
   first-join: "🌟 Welcome **{player}** to the server for the first time!"
 

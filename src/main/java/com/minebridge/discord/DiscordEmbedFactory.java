@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 
 public final class DiscordEmbedFactory {
 
-    public static final String DEFAULT_FOOTER = "";
+    public static final String DEFAULT_FOOTER = "MineBridge | Minecraft Events";
     public static final String DEFAULT_AVATAR_URL = "https://mc-heads.net/avatar/{player}/100";
     private static final Pattern PLAYER_NAME_SANITIZE_PATTERN = Pattern.compile("[^a-zA-Z0-9_]");
 
@@ -71,19 +71,16 @@ public final class DiscordEmbedFactory {
     public static MessageEmbed playerJoined(
             String player, String description, boolean firstJoin, String footer, String footerIconUrl) {
         String safePlayer = discordText(player != null && !player.isBlank() ? player : "Player");
-        String avatarUrl = playerAvatarUrl(player);
-        String authorName = firstJoin ? safePlayer + " joined for the first time!" : safePlayer + " joined the server";
         int color = firstJoin ? FIRST_JOIN_COLOR : JOIN_COLOR;
 
         EmbedBuilder builder = new EmbedBuilder()
-                .setAuthor(authorName, null, avatarUrl)
-                .setColor(new Color(color & 0xFFFFFF));
-
-        if (!isDefaultJoinDescription(safePlayer, player, description, firstJoin)) {
-            builder.setDescription(limit(safe(description), 2048));
-        }
-
-        applyFooter(builder, footer, footerIconUrl);
+                .setTitle(firstJoin ? "WELCOME TO THE SERVER" : "PLAYER JOINED")
+                .setDescription(limit(safe(description), 2048))
+                .setColor(new Color(color & 0xFFFFFF))
+                .setTimestamp(Instant.now())
+                .addField("Player", limit(safePlayer, 512), true)
+                .addField("Status", "Online", true);
+        applyLifecycleFooter(builder, footer, footerIconUrl);
         return builder.build();
     }
 
@@ -94,56 +91,29 @@ public final class DiscordEmbedFactory {
     public static MessageEmbed playerLeft(
             String player, String description, String footer, String footerIconUrl) {
         String safePlayer = discordText(player != null && !player.isBlank() ? player : "Player");
-        String avatarUrl = playerAvatarUrl(player);
 
         EmbedBuilder builder = new EmbedBuilder()
-                .setAuthor(safePlayer + " left the server", null, avatarUrl)
-                .setColor(new Color(LEAVE_COLOR & 0xFFFFFF));
-
-        if (!isDefaultLeaveDescription(safePlayer, player, description)) {
-            builder.setDescription(limit(safe(description), 2048));
-        }
-
-        applyFooter(builder, footer, footerIconUrl);
+                .setTitle("PLAYER LEFT")
+                .setDescription(limit(safe(description), 2048))
+                .setColor(new Color(LEAVE_COLOR & 0xFFFFFF))
+                .setTimestamp(Instant.now())
+                .addField("Player", limit(safePlayer, 512), true)
+                .addField("Status", "Offline", true);
+        applyLifecycleFooter(builder, footer, footerIconUrl);
         return builder.build();
     }
 
-    private static boolean isDefaultJoinDescription(
-            String safePlayer, String rawPlayer, String description, boolean firstJoin) {
-        if (description == null || description.isBlank()) {
-            return true;
+    private static void applyLifecycleFooter(
+            EmbedBuilder builder, String footer, String footerIconUrl) {
+        String text = footer != null && !footer.isBlank()
+                ? limit(safe(footer), 512)
+                : DEFAULT_FOOTER;
+        String icon = footerIconUrl != null ? footerIconUrl.trim() : "";
+        if (icon.isBlank()) {
+            builder.setFooter(text);
+        } else {
+            builder.setFooter(text, icon);
         }
-        String trimmed = description.trim();
-        String raw = rawPlayer != null && !rawPlayer.isBlank() ? rawPlayer : "Player";
-        if (firstJoin) {
-            return trimmed.equals(safePlayer + " joined the server.")
-                    || trimmed.equals(safePlayer + " joined for the first time!")
-                    || trimmed.equals(safePlayer + " joined the Minecraft server.")
-                    || trimmed.equals(raw + " joined for the first time!");
-        }
-        return "has joined".equalsIgnoreCase(trimmed)
-                || trimmed.equals(safePlayer + " joined the server.")
-                || trimmed.equals(safePlayer + " joined the Minecraft server.")
-                || trimmed.equals("**" + safePlayer + "** joined the server.")
-                || trimmed.equals("🟢 **" + safePlayer + "** joined the server.")
-                || trimmed.equals(raw + " joined the server.")
-                || trimmed.equals("🟢 **" + raw + "** joined the server.");
-    }
-
-    private static boolean isDefaultLeaveDescription(
-            String safePlayer, String rawPlayer, String description) {
-        if (description == null || description.isBlank()) {
-            return true;
-        }
-        String trimmed = description.trim();
-        String raw = rawPlayer != null && !rawPlayer.isBlank() ? rawPlayer : "Player";
-        return "has left".equalsIgnoreCase(trimmed)
-                || trimmed.equals(safePlayer + " left the server.")
-                || trimmed.equals(safePlayer + " left the Minecraft server.")
-                || trimmed.equals("**" + safePlayer + "** left the server.")
-                || trimmed.equals("🔴 **" + safePlayer + "** left the server.")
-                || trimmed.equals(raw + " left the server.")
-                || trimmed.equals("🔴 **" + raw + "** left the server.");
     }
 
     public static MessageEmbed advancement(

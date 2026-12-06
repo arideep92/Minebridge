@@ -13,6 +13,7 @@ discord:
   mode: BOT
 
   # Discord Bot Gateway Settings (Required for BOT and HYBRID modes):
+  # Bot status/activity are configured in advanced.yml under bot-presence.
   # You can also use environment variables: "${MINEBRIDGE_BOT_TOKEN}"
   bot-token: ""
   # 17-20 digit Snowflake ID of your primary Discord chat channel.

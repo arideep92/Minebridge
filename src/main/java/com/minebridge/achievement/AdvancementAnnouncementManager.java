@@ -153,7 +153,7 @@ public final class AdvancementAnnouncementManager {
                                 ? currentSettings.channelId()
                                 : settings.discordChannelId()
                         : eventSettings.achievementsChannelId();
-                notifier.send(channelId, embed, player.getUniqueId());
+                notifier.send(channelId, embed, player.getUniqueId(), context.player());
             }
         }
     }

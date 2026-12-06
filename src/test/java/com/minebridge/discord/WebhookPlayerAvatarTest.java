@@ -19,6 +19,7 @@ import okio.Buffer;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -142,6 +143,38 @@ class WebhookPlayerAvatarTest {
         assertEquals("https://crafatar.com/avatars/{uuid}?overlay", SkinAvatarService.CRAFATAR_AVATAR_ENDPOINT);
         assertEquals(SkinAvatarService.CRAFATAR_AVATAR_ENDPOINT, SkinAvatarService.DEFAULT_AVATAR_TEMPLATE);
         assertEquals("https://crafatar.com/avatars/{uuid}?overlay", SkinAvatarService.Provider.CRAFATAR.getTemplate());
+    }
+
+    @Test
+    void testCrackedPlayerAvatarUsesPlayerNameInsteadOfOfflineUuid() {
+        RecordingCallFactory recording = new RecordingCallFactory();
+        ConfigManager config = createConfig(
+                "WEBHOOK", SkinAvatarService.DEFAULT_AVATAR_TEMPLATE, "SurvivalSMP");
+        WebhookService webhook = new WebhookService(config, recording, ignored -> {}, ignored -> {});
+        String playerName = "CrackedPlayer";
+        UUID offlineUuid = UUID.nameUUIDFromBytes(
+                ("OfflinePlayer:" + playerName).getBytes(StandardCharsets.UTF_8));
+
+        assertTrue(webhook.sendPlayer(offlineUuid, playerName, "Hello", playerName));
+        webhook.processOutgoing();
+
+        assertEquals(1, recording.recordedBodies.size());
+        DataObject payload = DataObject.fromJson(recording.recordedBodies.get(0));
+        assertEquals(
+                "https://mc-heads.net/avatar/CrackedPlayer/100",
+                payload.getString("avatar_url"));
+
+        MessageEmbed joinEmbed = DiscordEmbedFactory.playerJoined(
+                playerName, playerName + " joined the server.", false, "");
+        DiscordEventNotifier notifier = new DiscordEventNotifier(webhook, config);
+        notifier.send("channel-1", joinEmbed, offlineUuid, playerName);
+        webhook.processOutgoing();
+
+        assertEquals(2, recording.recordedBodies.size());
+        DataObject joinPayload = DataObject.fromJson(recording.recordedBodies.get(1));
+        assertEquals(
+                "https://mc-heads.net/avatar/CrackedPlayer/100",
+                joinPayload.getString("avatar_url"));
     }
 
     @Test

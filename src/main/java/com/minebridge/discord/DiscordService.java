@@ -5,6 +5,7 @@ import com.minebridge.command.MineBridgeStatus;
 import com.minebridge.config.ConfigManager;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.JDABuilder;
+import net.dv8tion.jda.api.OnlineStatus;
 import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.entities.Activity;
 import net.dv8tion.jda.api.entities.MessageEmbed;
@@ -18,6 +19,7 @@ import net.dv8tion.jda.api.requests.GatewayIntent;
 import net.dv8tion.jda.api.requests.Response;
 import net.dv8tion.jda.api.utils.MemberCachePolicy;
 import net.dv8tion.jda.api.utils.messages.MessageCreateData;
+import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.plugin.IllegalPluginAccessException;
 
 import java.util.ArrayList;
@@ -56,6 +58,7 @@ public final class DiscordService {
 
     private volatile JDA jda;
     private volatile JDA pendingJda;
+    private volatile BukkitTask presenceUpdateTask;
     private volatile boolean stopping;
     private volatile String lastConnectionState = "NOT_STARTED";
     private boolean starting;
@@ -636,6 +639,7 @@ public final class DiscordService {
         if (retiring != null) {
             retiring.shutdownNow();
         }
+        cancelPresenceRefresh();
         complete(pending, new ReloadResult(false, "MineBridge shut down before Discord connected."));
         complete(starting, new ReloadResult(false, "MineBridge shut down before Discord connected."));
     }
@@ -708,6 +712,7 @@ public final class DiscordService {
                     "A newer reload request superseded this candidate."));
             return;
         }
+        startPresenceRefresh(source);
         infoLogger.accept("Discord gateway connected.");
         ReloadResult result = new ReloadResult(true, "Discord connection established.");
         complete(callback, result);
@@ -863,16 +868,108 @@ public final class DiscordService {
     }
 
     private JDA createClient(ConfigManager.Settings settings) {
-        return JDABuilder.createDefault(settings.botToken())
+        ConfigManager.BotPresenceSettings presence = settings.botPresence();
+        JDABuilder builder = JDABuilder.createDefault(settings.botToken())
                 .enableIntents(
                         GatewayIntent.GUILD_MESSAGES,
                         GatewayIntent.MESSAGE_CONTENT)
                 .setMemberCachePolicy(MemberCachePolicy.NONE)
-                .setActivity(Activity.playing("Minecraft"))
+                .setStatus(toOnlineStatus(presence.status()))
                 .addEventListeners(
                         new DiscordMessageListener(this),
-                        new DiscordGatewayListener(this))
-                .build();
+                        new DiscordGatewayListener(this));
+        Activity activity = createActivity(presence, settings.serverName(), 0, 0);
+        if (activity != null) {
+            builder.setActivity(activity);
+        }
+        return builder.build();
+    }
+
+    static String resolvePresenceText(
+            String template, String serverName, int onlinePlayers, int maxPlayers) {
+        String text = template == null ? "" : template;
+        return text.replace("%online%", Integer.toString(Math.max(0, onlinePlayers)))
+                .replace("%max%", Integer.toString(Math.max(0, maxPlayers)))
+                .replace("%server%", serverName == null ? "" : serverName);
+    }
+
+    static OnlineStatus toOnlineStatus(String status) {
+        return switch (status == null ? "" : status.trim().toLowerCase(java.util.Locale.ROOT)) {
+            case "idle" -> OnlineStatus.IDLE;
+            case "dnd" -> OnlineStatus.DO_NOT_DISTURB;
+            case "invisible" -> OnlineStatus.INVISIBLE;
+            case "offline" -> OnlineStatus.OFFLINE;
+            default -> OnlineStatus.ONLINE;
+        };
+    }
+
+    static Activity createActivity(
+            ConfigManager.BotPresenceSettings settings,
+            String serverName,
+            int onlinePlayers,
+            int maxPlayers) {
+        if (settings == null || "none".equals(settings.activity())) {
+            return null;
+        }
+        String text = resolvePresenceText(
+                settings.text(), serverName, onlinePlayers, maxPlayers);
+        if (text.length() > 128) {
+            text = text.substring(0, 128);
+        }
+        return switch (settings.activity()) {
+            case "watching" -> Activity.watching(text);
+            case "listening" -> Activity.listening(text);
+            case "competing" -> Activity.competing(text);
+            case "streaming" -> Activity.streaming(text, settings.streamUrl());
+            default -> Activity.playing(text);
+        };
+    }
+
+    private void startPresenceRefresh(JDA source) {
+        cancelPresenceRefresh();
+        if (plugin == null) {
+            return;
+        }
+        ConfigManager.Settings settings = config != null ? config.currentSettings() : null;
+        if (settings == null || !hasDynamicPlayerCount(settings.botPresence().text())) {
+            return;
+        }
+        try {
+            presenceUpdateTask = plugin.getServer().getScheduler().runTaskTimer(
+                    plugin, () -> refreshPresence(source), 1L, 20L * 60L);
+        } catch (IllegalPluginAccessException exception) {
+            warningLogger.accept("Could not schedule dynamic Discord bot presence updates: "
+                    + exception.getMessage());
+        }
+    }
+
+    private static boolean hasDynamicPlayerCount(String text) {
+        return text != null
+                && (text.contains("%online%") || text.contains("%max%"));
+    }
+
+    private void refreshPresence(JDA source) {
+        if (stopping || source != jda || source.getStatus() != JDA.Status.CONNECTED) {
+            return;
+        }
+        ConfigManager.Settings settings = config != null ? config.currentSettings() : null;
+        if (settings == null) {
+            return;
+        }
+        int onlinePlayers = plugin.getServer().getOnlinePlayers().size();
+        int maxPlayers = plugin.getServer().getMaxPlayers();
+        ConfigManager.BotPresenceSettings presence = settings.botPresence();
+        source.getPresence().setStatus(toOnlineStatus(presence.status()));
+        source.getPresence().setActivity(createActivity(
+                presence, settings.serverName(), onlinePlayers, maxPlayers));
+    }
+
+    private void cancelPresenceRefresh() {
+        BukkitTask task = presenceUpdateTask;
+        presenceUpdateTask = null;
+        if (task != null) {
+            task.cancel();
+        }
     }
 
     private boolean startupFailed(Consumer<ReloadResult> callback, String message) {

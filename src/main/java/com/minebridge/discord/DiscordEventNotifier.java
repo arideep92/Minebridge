@@ -38,6 +38,10 @@ public final class DiscordEventNotifier {
     }
 
     public void send(String channelId, MessageEmbed embed, UUID playerUuid) {
+        send(channelId, embed, playerUuid, null);
+    }
+
+    public void send(String channelId, MessageEmbed embed, UUID playerUuid, String playerName) {
         ConfigManager.Settings current = config.currentSettings();
         ConfigManager.DiscordEventsSettings settings = current.discordEvents();
         if (!settings.enabled() || !settings.embedsEnabled() || embed == null) {
@@ -47,7 +51,7 @@ public final class DiscordEventNotifier {
         if (current.mode() == IntegrationMode.WEBHOOK) {
             if (webhook != null) {
                 if (playerUuid != null) {
-                    webhook.sendPlayerEmbed(embed, playerUuid);
+                    webhook.sendPlayerEmbed(embed, playerUuid, playerName);
                 } else {
                     webhook.sendEmbed(embed);
                 }
@@ -60,7 +64,7 @@ public final class DiscordEventNotifier {
             } else {
                 if (webhook != null) {
                     if (playerUuid != null) {
-                        webhook.sendPlayerEmbed(embed, playerUuid);
+                        webhook.sendPlayerEmbed(embed, playerUuid, playerName);
                     } else {
                         webhook.sendEmbed(embed);
                     }
@@ -94,7 +98,7 @@ public final class DiscordEventNotifier {
                             ? RelayMessageFormatter.formatWebhookUsername(
                                     usernameTemplate, playerName, serverName(), "")
                             : serverName();
-                    webhook.sendPlayer(playerUuid, username, message);
+                    webhook.sendPlayer(playerUuid, username, message, playerName);
                 } else {
                     webhook.send(message);
                 }

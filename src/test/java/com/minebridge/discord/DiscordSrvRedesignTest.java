@@ -55,50 +55,46 @@ class DiscordSrvRedesignTest {
     }
 
     @Test
-    void verifiesDiscordSrvAuthorOnlyJoinEmbed() {
+    void verifiesRestoredJoinEmbed() {
         MessageEmbed join = DiscordEmbedFactory.playerJoined(
                 "Arixx", "has joined", false, null);
 
-        assertNull(join.getTitle(), "DiscordSRV style must omit embed title");
-        assertNotNull(join.getAuthor());
-        assertEquals("Arixx joined the server", join.getAuthor().getName());
-        assertEquals("https://mc-heads.net/avatar/Arixx/64", join.getAuthor().getIconUrl());
+        assertEquals("PLAYER JOINED", join.getTitle());
+        assertNull(join.getAuthor());
         assertEquals(DiscordEmbedFactory.JOIN_COLOR, join.getColor().getRGB() & 0xFFFFFF);
-        assertNull(join.getDescription(), "Regular join must not have redundant description");
-        assertTrue(join.getFields().isEmpty(), "Join embed must not have fields");
-        assertNull(join.getFooter(), "Default join embed must not have branding footer");
-        assertNull(join.getTimestamp(), "Join embed must not have timestamp");
+        assertEquals("has joined", join.getDescription());
+        assertEquals(2, join.getFields().size());
+        assertEquals("Online", join.getFields().get(1).getValue());
+        assertEquals(DiscordEmbedFactory.DEFAULT_FOOTER, join.getFooter().getText());
+        assertNotNull(join.getTimestamp());
     }
 
     @Test
-    void verifiesDiscordSrvAuthorOnlyFirstJoinEmbed() {
+    void verifiesRestoredFirstJoinEmbed() {
         MessageEmbed firstJoin = DiscordEmbedFactory.playerJoined(
                 "NewPlayer", "Welcome NewPlayer to the server!", true, null);
 
-        assertNull(firstJoin.getTitle(), "First join must omit embed title");
-        assertNotNull(firstJoin.getAuthor());
-        assertEquals("NewPlayer joined for the first time!", firstJoin.getAuthor().getName());
-        assertEquals("https://mc-heads.net/avatar/NewPlayer/64", firstJoin.getAuthor().getIconUrl());
+        assertEquals("WELCOME TO THE SERVER", firstJoin.getTitle());
+        assertNull(firstJoin.getAuthor());
         assertEquals(DiscordEmbedFactory.FIRST_JOIN_COLOR, firstJoin.getColor().getRGB() & 0xFFFFFF);
         assertEquals("Welcome NewPlayer to the server!", firstJoin.getDescription());
-        assertTrue(firstJoin.getFields().isEmpty());
-        assertNull(firstJoin.getFooter());
-        assertNull(firstJoin.getTimestamp());
+        assertEquals(2, firstJoin.getFields().size());
+        assertEquals(DiscordEmbedFactory.DEFAULT_FOOTER, firstJoin.getFooter().getText());
+        assertNotNull(firstJoin.getTimestamp());
     }
 
     @Test
-    void verifiesDiscordSrvAuthorOnlyLeaveEmbed() {
+    void verifiesRestoredLeaveEmbed() {
         MessageEmbed leave = DiscordEmbedFactory.playerLeft("Arixx", "has left", null);
 
-        assertNull(leave.getTitle(), "DiscordSRV style must omit leave title");
-        assertNotNull(leave.getAuthor());
-        assertEquals("Arixx left the server", leave.getAuthor().getName());
-        assertEquals("https://mc-heads.net/avatar/Arixx/64", leave.getAuthor().getIconUrl());
+        assertEquals("PLAYER LEFT", leave.getTitle());
+        assertNull(leave.getAuthor());
         assertEquals(DiscordEmbedFactory.LEAVE_COLOR, leave.getColor().getRGB() & 0xFFFFFF);
-        assertNull(leave.getDescription());
-        assertTrue(leave.getFields().isEmpty());
-        assertNull(leave.getFooter());
-        assertNull(leave.getTimestamp());
+        assertEquals("has left", leave.getDescription());
+        assertEquals(2, leave.getFields().size());
+        assertEquals("Offline", leave.getFields().get(1).getValue());
+        assertEquals(DiscordEmbedFactory.DEFAULT_FOOTER, leave.getFooter().getText());
+        assertNotNull(leave.getTimestamp());
     }
 
     @Test
@@ -237,18 +233,18 @@ class DiscordSrvRedesignTest {
     }
 
     @Test
-    void verifiesAllNotificationEmbedsHaveNoTimestampsAndNoDefaultFooters() {
+    void verifiesNonLifecycleEmbedsHaveNoTimestampsOrDefaultFooters() {
         MessageEmbed join = DiscordEmbedFactory.playerJoined("Arixx", "joined", false, null);
-        assertNull(join.getTimestamp(), "Join embed must not have timestamp");
-        assertNull(join.getFooter(), "Join embed must not have footer");
+        assertNotNull(join.getTimestamp(), "Join embed must have timestamp");
+        assertEquals(DiscordEmbedFactory.DEFAULT_FOOTER, join.getFooter().getText());
 
         MessageEmbed firstJoin = DiscordEmbedFactory.playerJoined("Arixx", "first", true, null);
-        assertNull(firstJoin.getTimestamp(), "First join embed must not have timestamp");
-        assertNull(firstJoin.getFooter(), "First join embed must not have footer");
+        assertNotNull(firstJoin.getTimestamp(), "First join embed must have timestamp");
+        assertEquals(DiscordEmbedFactory.DEFAULT_FOOTER, firstJoin.getFooter().getText());
 
         MessageEmbed leave = DiscordEmbedFactory.playerLeft("Arixx", "left", null);
-        assertNull(leave.getTimestamp(), "Leave embed must not have timestamp");
-        assertNull(leave.getFooter(), "Leave embed must not have footer");
+        assertNotNull(leave.getTimestamp(), "Leave embed must have timestamp");
+        assertEquals(DiscordEmbedFactory.DEFAULT_FOOTER, leave.getFooter().getText());
 
         DeathContext deathCtx = new DeathContext("Arixx", "Skeleton", "shot", DeathCategory.MOB_KILL);
         MessageEmbed death = DiscordEmbedFactory.death("DEATH", "Arixx was shot by Skeleton", deathCtx, DiscordEmbedFactory.DEATH_COLOR, null);

@@ -83,6 +83,12 @@ class DefaultModularConfigIntegrityTest {
         assertTrue(advanced.getBoolean("formatting.discord-to-minecraft.format-conversion"));
         assertEquals("{prefix}{player}", advanced.getString("webhook.username"));
         assertEquals("WEBHOOK", advanced.getString("hybrid.event-delivery"));
+        assertEquals("online", advanced.getString("bot-presence.status"));
+        assertEquals("playing", advanced.getString("bot-presence.activity"));
+        assertEquals("Minecraft", advanced.getString("bot-presence.text"));
+        assertEquals(
+                "https://mc-heads.net/avatar/{player}/100",
+                advanced.getString("webhook.avatar-url"));
         assertEquals(ConfigDefaults.CURRENT_MIGRATION_VERSION, advanced.getInt("migration.version"));
 
         // 5. Candidate validation with supplied valid bot token and channel
@@ -98,6 +104,12 @@ class DefaultModularConfigIntegrityTest {
         assertEquals("synthetic-valid-bot-token-12345", candidate.settings().botToken());
         assertEquals("123456789012345678", candidate.settings().channelId());
         assertEquals("Minecraft Server", candidate.settings().serverName());
+        assertEquals(
+                "https://mc-heads.net/avatar/{player}/100",
+                candidate.settings().webhook().avatarUrl());
+        assertEquals(
+                ConfigManager.BotPresenceSettings.defaultSettings(),
+                candidate.snapshot().botPresence());
 
         // 6. Test HYBRID mode candidate with webhook URL
         config.set("discord.mode", "HYBRID");

@@ -7,12 +7,17 @@
 # ==============================================================================
 
 player-events:
+  # Global event switches also exist in config.yml under features.join-leave.
+  # These per-event switches let you disable only joins, leaves, or first joins.
   enabled: true
   channel-id: ""
   join: true
   leave: true
   first-join: true
   embeds:
+    # When true, use the built-in lifecycle embed (title, message, Player/Status fields, footer, and event time).
+    # The message/description text is customized in messages.yml under player.join, player.leave,
+    # and player.first-join. Set false to send those messages without an embed.
     enabled: true
 
 deaths:

@@ -186,12 +186,11 @@ class WebhookServiceTest {
         assertEquals(1, embeds.length());
 
         DataObject embedNode = embeds.getObject(0);
-        assertFalse(embedNode.hasKey("title"));
-        assertEquals("Alex joined the server", embedNode.getObject("author").getString("name"));
-        assertEquals("https://mc-heads.net/avatar/Alex/64", embedNode.getObject("author").getString("icon_url"));
+        assertEquals("PLAYER JOINED", embedNode.getString("title"));
+        assertEquals("Alex joined the server.", embedNode.getString("description"));
         assertEquals(DiscordEmbedFactory.JOIN_COLOR, embedNode.getInt("color"));
-        assertFalse(embedNode.hasKey("fields"));
-        assertFalse(embedNode.hasKey("timestamp"));
+        assertEquals(2, embedNode.getArray("fields").length());
+        assertTrue(embedNode.hasKey("timestamp"));
 
         DataObject footer = embedNode.getObject("footer");
         assertEquals("MineBridge | SMP", footer.getString("text"));
@@ -199,7 +198,7 @@ class WebhookServiceTest {
     }
 
     @Test
-    void verifiesDefaultWebhookEmbedPayloadHasNoFooterAndNoTimestamp() {
+    void verifiesDefaultLifecycleWebhookEmbedHasBrandingAndTimestamp() {
         MessageEmbed embed = DiscordEmbedFactory.playerJoined(
                 "Alex",
                 "Alex joined the server.",
@@ -217,8 +216,10 @@ class WebhookServiceTest {
         DataObject root = DataObject.fromJson(json);
         DataObject embedNode = root.getArray("embeds").getObject(0);
 
-        assertFalse(embedNode.hasKey("timestamp"), "Webhook embed payload must not have timestamp");
-        assertFalse(embedNode.hasKey("footer"), "Webhook embed payload must not have default footer");
+        assertTrue(embedNode.hasKey("timestamp"), "Lifecycle embeds include their event time");
+        assertEquals(
+                DiscordEmbedFactory.DEFAULT_FOOTER,
+                embedNode.getObject("footer").getString("text"));
     }
 
     @Test
