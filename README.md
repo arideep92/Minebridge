@@ -108,16 +108,16 @@ Player join/leave delivery is controlled by `features.join-leave` in `config.yml
 
 ### Download or Build
 
-1. Download the latest `MineBridge-1.4.2.jar` release from [Modrinth](https://modrinth.com/plugin/minebridge) or [GitHub Releases](https://github.com/arideep92/Minebridge/releases).
+1. Download the latest `MineBridge-1.4.3.jar` release from [Modrinth](https://modrinth.com/plugin/minebridge) or [GitHub Releases](https://github.com/arideep92/Minebridge/releases).
 2. Alternatively, compile from source:
    ```sh
    ./gradlew shadowJar
    ```
-   The shaded JAR will be created at `build/libs/MineBridge-1.4.2.jar`.
+   The shaded JAR will be created at `build/libs/MineBridge-1.4.3.jar`.
 
 ### Installation
 
-1. Place `MineBridge-1.4.2.jar` into your server's `plugins/` directory.
+1. Place `MineBridge-1.4.3.jar` into your server's `plugins/` directory.
 2. Start the server. MineBridge will automatically generate the default `plugins/MineBridge/config.yml` on first boot.
 3. Configure **BOT Mode**, **WEBHOOK Mode**, or **HYBRID Mode** as described in the guides below.
 4. Execute `/minebridge reload` (or `/mb reload`) in-game or from console to apply the configuration.
@@ -354,7 +354,7 @@ The following message categories are strictly excluded from Discord synchronizat
 
 ## Modular Configuration Architecture
 
-MineBridge v1.4.2 organizes settings into **four distinct, modular YAML configuration files**, providing a beginner-friendly setup for new servers while offering comprehensive advanced customization:
+MineBridge v1.4.3 organizes settings into **four distinct, modular YAML configuration files**, providing a beginner-friendly setup for new servers while offering comprehensive advanced customization:
 
 ```
 plugins/MineBridge/

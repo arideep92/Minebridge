@@ -88,7 +88,9 @@ public final class MineBridgePlugin extends JavaPlugin {
                 task -> {
                     try {
                         getServer().getScheduler().runTaskAsynchronously(this, task);
-                    } catch (IllegalPluginAccessException ignored) {}
+                    } catch (IllegalPluginAccessException ignored) {
+                        // Plugin is disabling or disabled during shutdown; async startup is skipped safely.
+                    }
                 },
                 () -> {
                     if (outgoingTask != null) {
@@ -103,7 +105,9 @@ public final class MineBridgePlugin extends JavaPlugin {
                                         svc.processOutgoing();
                                     }
                                 }, 20L, 5L);
-                    } catch (IllegalPluginAccessException ignored) {}
+                    } catch (IllegalPluginAccessException ignored) {
+                        // Plugin is disabling or disabled during shutdown; timer scheduling is skipped safely.
+                    }
                 },
                 () -> {
                     if (outgoingTask != null) {

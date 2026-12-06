@@ -336,6 +336,35 @@ class ChatListenerTest {
     }
 
     @Test
+    void dispatchOnMainThreadDefersWorkUntilScheduledTaskRuns() {
+        ConfigManager config = createMockConfig(true, IntegrationMode.BOT);
+        DiscordService discord = new DiscordService(null, config, null, msg -> {}, msg -> {});
+        List<Runnable> scheduledTasks = new ArrayList<>();
+        ChatListener listener = new ChatListener(
+                null,
+                discord,
+                null,
+                config,
+                new LuckPermsHook(() -> false, ignored -> ""),
+                scheduledTasks::add);
+
+        List<Player> online = new ArrayList<>();
+        Player alex = createMockPlayer("Alex", UUID.randomUUID(), online);
+        online.add(alex);
+
+        assertTrue(listener.dispatchOnMainThread(
+                () -> listener.handlePaperChat(alex, "Hello Paper async!"),
+                "schedule failed",
+                "scheduler unavailable"));
+        assertEquals(0, discord.getStatus(0L).outgoingQueueSize());
+        assertEquals(1, scheduledTasks.size());
+
+        scheduledTasks.get(0).run();
+
+        assertEquals(1, discord.getStatus(0L).outgoingQueueSize());
+    }
+
+    @Test
     void onPlayerChatRelaysWithLuckPermsPrefix() {
         ConfigManager config = createMockConfig(true, IntegrationMode.BOT);
         DiscordService discord = new DiscordService(null, config, null, msg -> {}, msg -> {});

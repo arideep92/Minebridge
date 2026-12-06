@@ -40,4 +40,12 @@ class DiscordServicePresenceTest {
 
         assertNull(DiscordService.createActivity(presence, "SMP", 0, 0));
     }
+
+    @Test
+    void blankExpandedActivityTextSafelyReturnsNull() {
+        ConfigManager.BotPresenceSettings presence =
+                new ConfigManager.BotPresenceSettings("online", "playing", "%server%", "");
+
+        assertNull(DiscordService.createActivity(presence, "", 0, 0));
+    }
 }

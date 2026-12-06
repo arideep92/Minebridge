@@ -6,7 +6,7 @@ plugins {
 }
 
 group = 'com.minebridge'
-version = '1.4.2'
+version = '1.4.3'
 
 repositories {
     mavenCentral()
@@ -59,6 +59,7 @@ tasks.shadowJar {
     relocate 'kotlin', 'com.minebridge.libs.kotlin'
     relocate 'org.jetbrains', 'com.minebridge.libs.jetbrains'
     relocate 'org.intellij', 'com.minebridge.libs.intellij'
+    relocate 'org.slf4j', 'com.minebridge.libs.slf4j'
 
     // Non-runtime build and Kotlin compiler metadata.
     exclude 'META-INF/maven/**'
