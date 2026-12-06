@@ -350,13 +350,8 @@ public final class DiscordService {
                     outgoingQueue.size(),
                     outgoingQueue.capacity(),
                     uptimeMillis,
-<<<<<<< HEAD
-                    config.chatEnabled(),
-                    config.eventsEnabled(),
-=======
                     config != null && config.chatEnabled(),
                     config != null && config.eventsEnabled(),
->>>>>>> origin/main
                     outgoingDropped.get(),
                     false);
         }

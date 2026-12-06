@@ -140,11 +140,6 @@ public final class MineBridgeCommand implements CommandExecutor, TabCompleter {
                 sender.sendMessage("§cUsage: /minebridge reload");
                 return true;
             }
-<<<<<<< HEAD
-            sender.sendMessage("§eMineBridge reload requested; applying configuration...");
-            plugin.reloadMineBridge((ReloadResult result) -> sender.sendMessage(
-                    (result.successful() ? "§a" : "§c") + result.message()));
-=======
             if (plugin == null) {
                 sender.sendMessage("§cMineBridge reload is unavailable.");
                 return true;
@@ -155,7 +150,6 @@ public final class MineBridgeCommand implements CommandExecutor, TabCompleter {
                     sender.sendMessage((result.successful() ? "§a" : "§c") + result.message());
                 }
             });
->>>>>>> origin/main
             return true;
         }
 

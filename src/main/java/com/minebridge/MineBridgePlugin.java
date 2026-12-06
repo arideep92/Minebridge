@@ -11,19 +11,13 @@ import com.minebridge.discord.DiscordEventNotifier;
 import com.minebridge.discord.DiscordService;
 import com.minebridge.discord.ReloadResult;
 import com.minebridge.discord.WebhookService;
-<<<<<<< HEAD
-=======
 import com.minebridge.hook.ChatMetadataService;
->>>>>>> origin/main
 import com.minebridge.hook.LuckPermsHook;
 import com.minebridge.lifecycle.LifecycleManager;
 import com.minebridge.listener.ChatListener;
 import com.minebridge.listener.PaperChatBridge;
 import com.minebridge.listener.PlayerEventListener;
-<<<<<<< HEAD
-=======
 import com.minebridge.branding.StartupBanner;
->>>>>>> origin/main
 import com.minebridge.update.UpdateChecker;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.plugin.IllegalPluginAccessException;
@@ -38,10 +32,7 @@ public final class MineBridgePlugin extends JavaPlugin {
 
     private final long enabledAtNanos = System.nanoTime();
     private ConfigManager configManager;
-<<<<<<< HEAD
-=======
     private ChatMetadataService chatMetadataService;
->>>>>>> origin/main
     private LuckPermsHook luckPermsHook;
     private LifecycleManager lifecycleManager;
     private UpdateChecker updateChecker;
@@ -52,86 +43,6 @@ public final class MineBridgePlugin extends JavaPlugin {
         saveDefaultConfig();
 
         configManager = new ConfigManager(this);
-<<<<<<< HEAD
-        luckPermsHook = new LuckPermsHook();
-
-        lifecycleManager = new LifecycleManager(
-                this,
-                configManager,
-                luckPermsHook,
-                cfg -> new DiscordService(this, cfg),
-                cfg -> new WebhookService(cfg),
-                task -> {
-                    try {
-                        getServer().getScheduler().runTaskAsynchronously(this, task);
-                    } catch (IllegalPluginAccessException ignored) {}
-                },
-                () -> {
-                    if (outgoingTask != null) {
-                        outgoingTask.cancel();
-                    }
-                    try {
-                        outgoingTask = getServer().getScheduler().runTaskTimerAsynchronously(
-                                this, () -> {
-                                    DiscordService svc = lifecycleManager != null
-                                            ? lifecycleManager.getDiscordService() : null;
-                                    if (svc != null) {
-                                        svc.processOutgoing();
-                                    }
-                                }, 20L, 5L);
-                    } catch (IllegalPluginAccessException ignored) {}
-                },
-                () -> {
-                    if (outgoingTask != null) {
-                        outgoingTask.cancel();
-                        outgoingTask = null;
-                    }
-                },
-                msg -> getLogger().info(msg),
-                msg -> getLogger().warning(msg),
-                this::getUptimeMillis
-        );
-
-        lifecycleManager.start();
-
-        ChatListener chatListener = lifecycleManager.getChatListener();
-        DiscordEventNotifier eventNotifier = lifecycleManager.getEventNotifier();
-
-        boolean updateCheckerEnabled = configManager.currentSettings().updateCheckerEnabled();
-        updateChecker = new UpdateChecker(
-                getDescription().getVersion(),
-                updateCheckerEnabled,
-                msg -> getLogger().info(msg),
-                msg -> getLogger().warning(msg)
-        );
-
-        if (updateCheckerEnabled) {
-            updateChecker.checkForUpdateAsync().thenAccept(result -> {
-                if (!isEnabled() || result == null) {
-                    return;
-                }
-                updateChecker.notifyConsole(result, msg -> getLogger().info(msg), msg -> getLogger().warning(msg));
-                if (result.updateAvailable()) {
-                    try {
-                        getServer().getScheduler().runTask(this, () -> {
-                            if (isEnabled()) {
-                                updateChecker.notifyAdmins(result, getServer().getOnlinePlayers());
-                            }
-                        });
-                    } catch (IllegalPluginAccessException ignored) {
-                        // The server is shutting down; no online notification is needed.
-                    } catch (NoSuchMethodError error) {
-                        getLogger().warning(
-                                "Could not schedule the update notification because the server scheduler API is unavailable.");
-                    }
-                }
-            });
-        }
-
-        getServer().getPluginManager().registerEvents(chatListener, this);
-        getServer().getPluginManager().registerEvents(
-                new PlayerEventListener(eventNotifier, configManager, updateChecker), this);
-=======
         ConfigManager.Candidate initialCandidate = null;
         try {
             initialCandidate = configManager.loadCandidate();
@@ -165,6 +76,7 @@ public final class MineBridgePlugin extends JavaPlugin {
         final AtomicReference<ConfigManager.Candidate> initialCandidateRef =
                 new AtomicReference<>(initialCandidate);
         lifecycleManager = new LifecycleManager(
+                this,
                 configManager,
                 () -> {
                     ConfigManager.Candidate preloaded = initialCandidateRef.getAndSet(null);
@@ -254,10 +166,10 @@ public final class MineBridgePlugin extends JavaPlugin {
                             }
                         });
                     } catch (IllegalPluginAccessException ignored) {
-                        // Plugin is disabled or server is shutting down; do not touch Bukkit online players off-thread
-                    } catch (NoSuchMethodError ignored) {
-                        // Fallback for test environments without Bukkit scheduler implementation
-                        updateChecker.notifyAdmins(result, getServer().getOnlinePlayers());
+                        // The server is shutting down; no online notification is needed.
+                    } catch (NoSuchMethodError error) {
+                        getLogger().warning(
+                                "Could not schedule the update notification because the server scheduler API is unavailable.");
                     }
                 }
             });
@@ -267,7 +179,6 @@ public final class MineBridgePlugin extends JavaPlugin {
         PaperChatBridge.registerIfAvailable(this, chatListener);
         getServer().getPluginManager().registerEvents(
                 new PlayerEventListener(eventNotifier, configManager, updateChecker, chatMetadataService), this);
->>>>>>> origin/main
         getServer().getPluginManager().registerEvents(
                 new DeathListener(new DeathMessageManager(this, configManager, eventNotifier)),
                 this);
@@ -290,17 +201,9 @@ public final class MineBridgePlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
-<<<<<<< HEAD
-        if (updateChecker != null) {
-            updateChecker.shutdown();
-        }
-        if (lifecycleManager != null) {
-            lifecycleManager.shutdown();
-=======
         if (outgoingTask != null) {
             outgoingTask.cancel();
             outgoingTask = null;
->>>>>>> origin/main
         }
         if (updateChecker != null) {
             updateChecker.shutdown();
@@ -315,9 +218,6 @@ public final class MineBridgePlugin extends JavaPlugin {
 
     public void reloadMineBridge(Consumer<ReloadResult> callback) {
         if (lifecycleManager != null) {
-<<<<<<< HEAD
-            lifecycleManager.reload(result -> deliverReloadResult(callback, result));
-=======
             lifecycleManager.reload(result -> {
                 if (result != null && result.successful() && configManager != null && updateChecker != null) {
                     ConfigManager.Settings current = configManager.currentSettings();
@@ -327,7 +227,6 @@ public final class MineBridgePlugin extends JavaPlugin {
                 }
                 deliverReloadResult(callback, result);
             });
->>>>>>> origin/main
         } else if (callback != null) {
             deliverReloadResult(callback, new ReloadResult(false, "LifecycleManager is not initialized."));
         }
@@ -381,9 +280,6 @@ public final class MineBridgePlugin extends JavaPlugin {
     }
 
     public LuckPermsHook getLuckPermsHook() {
-<<<<<<< HEAD
-        return luckPermsHook;
-=======
         return chatMetadataService != null ? chatMetadataService.getLuckPermsHook() : luckPermsHook;
     }
 
@@ -403,7 +299,6 @@ public final class MineBridgePlugin extends JavaPlugin {
         Consumer<String> info = logger != null ? logger::info : null;
         Consumer<String> warn = logger != null ? logger::warning : null;
         return new WebhookService(config, callFactory, info, warn, null);
->>>>>>> origin/main
     }
 
     public UpdateChecker getUpdateChecker() {

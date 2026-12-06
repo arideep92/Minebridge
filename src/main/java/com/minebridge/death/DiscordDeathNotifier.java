@@ -46,10 +46,6 @@ public final class DiscordDeathNotifier {
                 settings.embedColor(),
                 notifier.footer(),
                 notifier.footerIconUrl());
-<<<<<<< HEAD
-        notifier.send(channelId, embed);
-=======
         notifier.send(channelId, embed, victimUuid);
->>>>>>> origin/main
     }
 }

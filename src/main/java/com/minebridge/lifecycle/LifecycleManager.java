@@ -1,9 +1,6 @@
 package com.minebridge.lifecycle;
 
-<<<<<<< HEAD
 import com.minebridge.MineBridgePlugin;
-=======
->>>>>>> origin/main
 import com.minebridge.command.MineBridgeStatus;
 import com.minebridge.config.ConfigManager;
 import com.minebridge.discord.DiscordEventNotifier;
@@ -11,10 +8,7 @@ import com.minebridge.discord.DiscordService;
 import com.minebridge.discord.IntegrationMode;
 import com.minebridge.discord.ReloadResult;
 import com.minebridge.discord.WebhookService;
-<<<<<<< HEAD
-=======
 import com.minebridge.hook.ChatMetadataService;
->>>>>>> origin/main
 import com.minebridge.hook.LuckPermsHook;
 import com.minebridge.listener.ChatListener;
 
@@ -31,16 +25,10 @@ import java.util.function.Supplier;
  */
 public final class LifecycleManager {
 
-<<<<<<< HEAD
     private final MineBridgePlugin plugin;
     private final ConfigManager configManager;
     private final Supplier<ConfigManager.Candidate> candidateSupplier;
-    private final LuckPermsHook luckPermsHook;
-=======
-    private final ConfigManager configManager;
-    private final Supplier<ConfigManager.Candidate> candidateSupplier;
     private final ChatMetadataService chatMetadataService;
->>>>>>> origin/main
     private final Function<ConfigManager, DiscordService> discordServiceFactory;
     private final Function<ConfigManager, WebhookService> webhookServiceFactory;
     private final Consumer<Runnable> asyncRunner;
@@ -51,10 +39,7 @@ public final class LifecycleManager {
     private final LongSupplier uptimeSupplier;
 
     private final AtomicBoolean stopping = new AtomicBoolean(false);
-<<<<<<< HEAD
-=======
     private final AtomicBoolean serverStartedNotificationSent = new AtomicBoolean(false);
->>>>>>> origin/main
     private volatile DiscordService discordService;
     private volatile WebhookService webhookService;
     private volatile DiscordEventNotifier eventNotifier;
@@ -72,16 +57,10 @@ public final class LifecycleManager {
             Consumer<String> warningLogger,
             LongSupplier uptimeSupplier) {
         this(
-<<<<<<< HEAD
                 null,
                 configManager,
                 null,
                 luckPermsHook,
-=======
-                configManager,
-                null,
-                new ChatMetadataService(luckPermsHook, null, null, null, null),
->>>>>>> origin/main
                 discordServiceFactory,
                 webhookServiceFactory,
                 asyncRunner,
@@ -93,14 +72,9 @@ public final class LifecycleManager {
     }
 
     public LifecycleManager(
-<<<<<<< HEAD
             MineBridgePlugin plugin,
             ConfigManager configManager,
             LuckPermsHook luckPermsHook,
-=======
-            ConfigManager configManager,
-            ChatMetadataService chatMetadataService,
->>>>>>> origin/main
             Function<ConfigManager, DiscordService> discordServiceFactory,
             Function<ConfigManager, WebhookService> webhookServiceFactory,
             Consumer<Runnable> asyncRunner,
@@ -110,16 +84,36 @@ public final class LifecycleManager {
             Consumer<String> warningLogger,
             LongSupplier uptimeSupplier) {
         this(
-<<<<<<< HEAD
                 plugin,
                 configManager,
                 null,
-                luckPermsHook,
-=======
+                new ChatMetadataService(luckPermsHook, null, null, null, null),
+                discordServiceFactory,
+                webhookServiceFactory,
+                asyncRunner,
+                botSchedulerStarter,
+                botSchedulerCanceler,
+                infoLogger,
+                warningLogger,
+                uptimeSupplier);
+    }
+
+    public LifecycleManager(
+            ConfigManager configManager,
+            ChatMetadataService chatMetadataService,
+            Function<ConfigManager, DiscordService> discordServiceFactory,
+            Function<ConfigManager, WebhookService> webhookServiceFactory,
+            Consumer<Runnable> asyncRunner,
+            Runnable botSchedulerStarter,
+            Runnable botSchedulerCanceler,
+            Consumer<String> infoLogger,
+            Consumer<String> warningLogger,
+            LongSupplier uptimeSupplier) {
+        this(
+                null,
                 configManager,
                 null,
                 chatMetadataService,
->>>>>>> origin/main
                 discordServiceFactory,
                 webhookServiceFactory,
                 asyncRunner,
@@ -143,16 +137,10 @@ public final class LifecycleManager {
             Consumer<String> warningLogger,
             LongSupplier uptimeSupplier) {
         this(
-<<<<<<< HEAD
                 null,
                 configManager,
                 candidateSupplier,
-                luckPermsHook,
-=======
-                configManager,
-                candidateSupplier,
                 new ChatMetadataService(luckPermsHook, null, null, null, null),
->>>>>>> origin/main
                 discordServiceFactory,
                 webhookServiceFactory,
                 asyncRunner,
@@ -164,16 +152,10 @@ public final class LifecycleManager {
     }
 
     public LifecycleManager(
-<<<<<<< HEAD
             MineBridgePlugin plugin,
             ConfigManager configManager,
             Supplier<ConfigManager.Candidate> candidateSupplier,
             LuckPermsHook luckPermsHook,
-=======
-            ConfigManager configManager,
-            Supplier<ConfigManager.Candidate> candidateSupplier,
-            ChatMetadataService chatMetadataService,
->>>>>>> origin/main
             Function<ConfigManager, DiscordService> discordServiceFactory,
             Function<ConfigManager, WebhookService> webhookServiceFactory,
             Consumer<Runnable> asyncRunner,
@@ -182,10 +164,62 @@ public final class LifecycleManager {
             Consumer<String> infoLogger,
             Consumer<String> warningLogger,
             LongSupplier uptimeSupplier) {
-<<<<<<< HEAD
+        this(
+                plugin,
+                configManager,
+                candidateSupplier,
+                new ChatMetadataService(luckPermsHook, null, null, null, null),
+                discordServiceFactory,
+                webhookServiceFactory,
+                asyncRunner,
+                botSchedulerStarter,
+                botSchedulerCanceler,
+                infoLogger,
+                warningLogger,
+                uptimeSupplier);
+    }
+
+    public LifecycleManager(
+            ConfigManager configManager,
+            Supplier<ConfigManager.Candidate> candidateSupplier,
+            ChatMetadataService chatMetadataService,
+            Function<ConfigManager, DiscordService> discordServiceFactory,
+            Function<ConfigManager, WebhookService> webhookServiceFactory,
+            Consumer<Runnable> asyncRunner,
+            Runnable botSchedulerStarter,
+            Runnable botSchedulerCanceler,
+            Consumer<String> infoLogger,
+            Consumer<String> warningLogger,
+            LongSupplier uptimeSupplier) {
+        this(
+                null,
+                configManager,
+                candidateSupplier,
+                chatMetadataService,
+                discordServiceFactory,
+                webhookServiceFactory,
+                asyncRunner,
+                botSchedulerStarter,
+                botSchedulerCanceler,
+                infoLogger,
+                warningLogger,
+                uptimeSupplier);
+    }
+
+    public LifecycleManager(
+            MineBridgePlugin plugin,
+            ConfigManager configManager,
+            Supplier<ConfigManager.Candidate> candidateSupplier,
+            ChatMetadataService chatMetadataService,
+            Function<ConfigManager, DiscordService> discordServiceFactory,
+            Function<ConfigManager, WebhookService> webhookServiceFactory,
+            Consumer<Runnable> asyncRunner,
+            Runnable botSchedulerStarter,
+            Runnable botSchedulerCanceler,
+            Consumer<String> infoLogger,
+            Consumer<String> warningLogger,
+            LongSupplier uptimeSupplier) {
         this.plugin = plugin;
-=======
->>>>>>> origin/main
         this.configManager = configManager;
         this.candidateSupplier = candidateSupplier != null
                 ? candidateSupplier
@@ -193,38 +227,24 @@ public final class LifecycleManager {
                     if (configManager != null) {
                         try {
                             return configManager.loadCandidate();
-<<<<<<< HEAD
-                        } catch (Throwable ignored) {
-                            return new ConfigManager.Candidate(configManager.currentSettings(), List.of());
-=======
                         } catch (Throwable t) {
                             com.minebridge.hook.HookUtil.checkFatal(t);
                             warningLogger.accept("Error loading configuration candidate: "
                                     + t.getClass().getSimpleName() + (t.getMessage() != null ? ": " + t.getMessage() : ""));
                             return new ConfigManager.Candidate(configManager.currentSettings(), List.of("Failed to load configuration: " + t.getMessage()));
->>>>>>> origin/main
                         }
                     }
                     return null;
                 };
-<<<<<<< HEAD
-        this.luckPermsHook = luckPermsHook != null ? luckPermsHook : new LuckPermsHook();
-=======
         this.warningLogger = warningLogger != null ? warningLogger : msg -> {};
         this.uptimeSupplier = uptimeSupplier != null ? uptimeSupplier : () -> 0L;
         this.chatMetadataService = chatMetadataService != null ? chatMetadataService : new ChatMetadataService(this.warningLogger);
->>>>>>> origin/main
         this.discordServiceFactory = discordServiceFactory;
         this.webhookServiceFactory = webhookServiceFactory;
         this.asyncRunner = asyncRunner != null ? asyncRunner : Runnable::run;
         this.botSchedulerStarter = botSchedulerStarter != null ? botSchedulerStarter : () -> {};
         this.botSchedulerCanceler = botSchedulerCanceler != null ? botSchedulerCanceler : () -> {};
         this.infoLogger = infoLogger != null ? infoLogger : msg -> {};
-<<<<<<< HEAD
-        this.warningLogger = warningLogger != null ? warningLogger : msg -> {};
-        this.uptimeSupplier = uptimeSupplier != null ? uptimeSupplier : () -> 0L;
-=======
->>>>>>> origin/main
     }
 
     public synchronized void start() {
@@ -234,27 +254,12 @@ public final class LifecycleManager {
 
         ConfigManager.Candidate initial = candidateSupplier != null ? candidateSupplier.get() : null;
         if (initial == null) {
-<<<<<<< HEAD
-            return;
-        }
-        if (initial.valid()) {
-            configManager.commit(initial);
-            if (initial.settings().mode() == IntegrationMode.WEBHOOK) {
-                webhookService = webhookServiceFactory.apply(configManager);
-                webhookService.start();
-                discordService = null;
-                infoLogger.accept("MineBridge started in WEBHOOK mode.");
-            } else {
-                discordService = discordServiceFactory.apply(configManager);
-                webhookService = null;
-                asyncRunner.accept(() -> discordService.start());
-=======
             warningLogger.accept("MineBridge configuration is null.");
             if (eventNotifier == null) {
                 eventNotifier = new DiscordEventNotifier(discordService, webhookService, configManager);
             }
             if (chatListener == null) {
-                chatListener = new ChatListener(null, discordService, webhookService, configManager, chatMetadataService);
+                chatListener = new ChatListener(plugin, discordService, webhookService, configManager, chatMetadataService);
             }
             return;
         }
@@ -293,17 +298,11 @@ public final class LifecycleManager {
                         sendServerStartIfNeeded();
                     }
                 }));
->>>>>>> origin/main
                 botSchedulerStarter.run();
                 infoLogger.accept("MineBridge started in BOT mode.");
             }
         } else {
             initial.errors().forEach(err -> warningLogger.accept("MineBridge configuration: " + err));
-<<<<<<< HEAD
-            if (initial.settings().mode() == IntegrationMode.WEBHOOK) {
-                webhookService = webhookServiceFactory.apply(configManager);
-                webhookService.markConfigurationInvalid();
-=======
             warningLogger.accept("MineBridge started without a valid Discord configuration (e.g. missing Discord token). Discord integration is disabled until a valid configuration is provided via /mb reload.");
             IntegrationMode mode = initial.settings() != null ? initial.settings().mode()
                     : (configManager != null && configManager.currentSettings() != null ? configManager.currentSettings().mode() : IntegrationMode.BOT);
@@ -315,15 +314,10 @@ public final class LifecycleManager {
                 webhookService.markConfigurationInvalid();
                 discordService = discordServiceFactory.apply(configManager);
                 discordService.markConfigurationInvalid();
->>>>>>> origin/main
             } else {
                 discordService = discordServiceFactory.apply(configManager);
                 discordService.markConfigurationInvalid();
             }
-<<<<<<< HEAD
-        }
-
-=======
             ensureListenersInitialized();
         }
 
@@ -337,7 +331,6 @@ public final class LifecycleManager {
     }
 
     private void ensureListenersInitialized() {
->>>>>>> origin/main
         if (eventNotifier == null) {
             eventNotifier = new DiscordEventNotifier(discordService, webhookService, configManager);
         } else {
@@ -345,25 +338,18 @@ public final class LifecycleManager {
         }
 
         if (chatListener == null) {
-<<<<<<< HEAD
-            chatListener = new ChatListener(plugin, discordService, webhookService, configManager, luckPermsHook);
-=======
-            chatListener = new ChatListener(null, discordService, webhookService, configManager, chatMetadataService);
->>>>>>> origin/main
+            chatListener = new ChatListener(plugin, discordService, webhookService, configManager, chatMetadataService);
         } else {
             chatListener.updateServices(discordService, webhookService);
         }
     }
 
-<<<<<<< HEAD
-=======
     private void sendServerStartIfNeeded() {
         if (!stopping.get() && eventNotifier != null && serverStartedNotificationSent.compareAndSet(false, true)) {
             eventNotifier.sendServerStart();
         }
     }
 
->>>>>>> origin/main
     public synchronized void reload(Consumer<ReloadResult> callback) {
         if (stopping.get()) {
             if (callback != null) {
@@ -373,80 +359,34 @@ public final class LifecycleManager {
         }
 
         ConfigManager.Candidate candidate = candidateSupplier != null ? candidateSupplier.get() : null;
-<<<<<<< HEAD
-        if (candidate == null || !candidate.valid()) {
-            List<String> errors = candidate != null ? candidate.errors() : List.of("Configuration is null");
-=======
         if (candidate == null || !candidate.valid() || candidate.settings() == null) {
             List<String> errors = candidate != null && !candidate.errors().isEmpty()
                     ? candidate.errors()
                     : List.of("Configuration is null");
->>>>>>> origin/main
             errors.forEach(err -> warningLogger.accept("MineBridge configuration: " + err));
             if (discordService != null) {
                 long req = discordService.beginReloadRequest();
                 discordService.finishReloadRequest(req, "INVALID_CONFIGURATION");
             }
-<<<<<<< HEAD
-=======
             if (webhookService != null) {
                 webhookService.markConfigurationInvalid();
             }
->>>>>>> origin/main
             if (callback != null) {
                 callback.accept(new ReloadResult(false, String.join(" ", errors)));
             }
             return;
         }
 
-<<<<<<< HEAD
-        IntegrationMode currentMode = configManager.currentSettings().mode();
-        IntegrationMode targetMode = candidate.settings().mode();
-
-        if (currentMode == IntegrationMode.BOT && targetMode == IntegrationMode.BOT) {
-            if (discordService != null) {
-                long requestId = discordService.beginReloadRequest();
-                asyncRunner.accept(() -> discordService.reload(requestId, candidate, result -> {
-                    if (callback != null) {
-                        callback.accept(result);
-                    }
-                }));
-            } else {
-                configManager.commit(candidate);
-                discordService = discordServiceFactory.apply(configManager);
-                eventNotifier.updateServices(discordService, null);
-                chatListener.updateServices(discordService, null);
-                botSchedulerStarter.run();
-                asyncRunner.accept(() -> discordService.start(result -> {
-                    if (callback != null) {
-                        callback.accept(result);
-                    }
-                }));
-            }
-=======
         IntegrationMode currentMode = resolveCurrentMode();
         IntegrationMode targetMode = candidate.settings().mode();
 
         if (currentMode == IntegrationMode.BOT && targetMode == IntegrationMode.BOT) {
             botSchedulerStarter.run();
             reloadOrStartDiscord(candidate, null, false, callback, null);
->>>>>>> origin/main
             return;
         }
 
         if (currentMode == IntegrationMode.WEBHOOK && targetMode == IntegrationMode.WEBHOOK) {
-<<<<<<< HEAD
-            configManager.commit(candidate);
-            if (webhookService == null) {
-                webhookService = webhookServiceFactory.apply(configManager);
-                webhookService.start();
-            }
-            eventNotifier.updateServices(null, webhookService);
-            chatListener.updateServices(null, webhookService);
-            if (callback != null) {
-                callback.accept(new ReloadResult(true, "Discord Webhook configuration reloaded successfully."));
-            }
-=======
             commitCandidate(candidate);
             WebhookService activeWebhook = ensureWebhookStarted();
             updateListeners(null, activeWebhook);
@@ -495,46 +435,15 @@ public final class LifecycleManager {
 
         if (currentMode == IntegrationMode.HYBRID && targetMode == IntegrationMode.WEBHOOK) {
             switchToWebhook(candidate, "Switched integration mode from HYBRID to WEBHOOK.", false, callback);
->>>>>>> origin/main
             return;
         }
 
         if (currentMode == IntegrationMode.BOT && targetMode == IntegrationMode.WEBHOOK) {
-<<<<<<< HEAD
-            botSchedulerCanceler.run();
-            if (discordService != null) {
-                discordService.stop();
-                discordService = null;
-            }
-            configManager.commit(candidate);
-            webhookService = webhookServiceFactory.apply(configManager);
-            webhookService.start();
-            eventNotifier.updateServices(null, webhookService);
-            chatListener.updateServices(null, webhookService);
-            infoLogger.accept("Switched integration mode from BOT to WEBHOOK.");
-            if (callback != null) {
-                callback.accept(new ReloadResult(true, "Switched integration mode from BOT to WEBHOOK."));
-            }
-=======
             switchToWebhook(candidate, "Switched integration mode from BOT to WEBHOOK.", true, callback);
->>>>>>> origin/main
             return;
         }
 
         if (currentMode == IntegrationMode.WEBHOOK && targetMode == IntegrationMode.BOT) {
-<<<<<<< HEAD
-            if (webhookService != null) {
-                webhookService.stop();
-                webhookService = null;
-            }
-            configManager.commit(candidate);
-            discordService = discordServiceFactory.apply(configManager);
-            eventNotifier.updateServices(discordService, null);
-            chatListener.updateServices(discordService, null);
-            botSchedulerStarter.run();
-            infoLogger.accept("Switched integration mode from WEBHOOK to BOT.");
-            asyncRunner.accept(() -> discordService.start(result -> {
-=======
             stopWebhook();
             stopDiscord();
             commitCandidate(candidate);
@@ -542,7 +451,6 @@ public final class LifecycleManager {
             botSchedulerStarter.run();
             infoLogger.accept("Switched integration mode from WEBHOOK to BOT.");
             asyncRunner.accept(() -> targetDiscord.start(result -> {
->>>>>>> origin/main
                 if (callback != null) {
                     callback.accept(result);
                 }
@@ -550,8 +458,6 @@ public final class LifecycleManager {
         }
     }
 
-<<<<<<< HEAD
-=======
     private IntegrationMode resolveCurrentMode() {
         if (webhookService != null && discordService != null) {
             return IntegrationMode.HYBRID;
@@ -675,19 +581,15 @@ public final class LifecycleManager {
         }
     }
 
->>>>>>> origin/main
     public synchronized void shutdown() {
         if (!stopping.compareAndSet(false, true)) {
             return;
         }
 
-<<<<<<< HEAD
-=======
         if (eventNotifier != null) {
             eventNotifier.sendServerStop();
         }
 
->>>>>>> origin/main
         botSchedulerCanceler.run();
 
         if (discordService != null) {
@@ -704,31 +606,15 @@ public final class LifecycleManager {
         }
         if (chatListener != null) {
             chatListener.updateServices(null, null);
-<<<<<<< HEAD
-=======
             if (chatListener.getSkinAvatarService() != null) {
                 chatListener.getSkinAvatarService().clear();
             }
->>>>>>> origin/main
         }
 
         infoLogger.accept("MineBridge integration stopped.");
     }
 
     public MineBridgeStatus getStatus() {
-<<<<<<< HEAD
-        ConfigManager.Settings settings = configManager.currentSettings();
-        IntegrationMode mode = settings.mode();
-        boolean luckPermsAvailable = luckPermsHook != null && luckPermsHook.isAvailable();
-        long uptime = uptimeSupplier.getAsLong();
-
-        if (mode == IntegrationMode.WEBHOOK) {
-            if (webhookService != null) {
-                return webhookService.getStatus(
-                        uptime,
-                        configManager.chatEnabled(),
-                        configManager.eventsEnabled(),
-=======
         ConfigManager.Settings settings = configManager != null ? configManager.currentSettings() : null;
         IntegrationMode mode = settings != null ? settings.mode() : IntegrationMode.BOT;
         boolean luckPermsAvailable = chatMetadataService != null && chatMetadataService.isLuckPermsAvailable();
@@ -768,7 +654,6 @@ public final class LifecycleManager {
                         uptime,
                         chatEnabled,
                         eventsEnabled,
->>>>>>> origin/main
                         luckPermsAvailable);
             }
             return new MineBridgeStatus(
@@ -778,13 +663,8 @@ public final class LifecycleManager {
                     0,
                     100,
                     uptime,
-<<<<<<< HEAD
-                    configManager.chatEnabled(),
-                    configManager.eventsEnabled(),
-=======
                     chatEnabled,
                     eventsEnabled,
->>>>>>> origin/main
                     0L,
                     luckPermsAvailable);
         } else {
@@ -809,13 +689,8 @@ public final class LifecycleManager {
                     0,
                     100,
                     uptime,
-<<<<<<< HEAD
-                    configManager.chatEnabled(),
-                    configManager.eventsEnabled(),
-=======
                     chatEnabled,
                     eventsEnabled,
->>>>>>> origin/main
                     0L,
                     luckPermsAvailable);
         }
@@ -838,15 +713,11 @@ public final class LifecycleManager {
     }
 
     public LuckPermsHook getLuckPermsHook() {
-<<<<<<< HEAD
-        return luckPermsHook;
-=======
         return chatMetadataService != null ? chatMetadataService.getLuckPermsHook() : null;
     }
 
     public ChatMetadataService getChatMetadataService() {
         return chatMetadataService;
->>>>>>> origin/main
     }
 
     public boolean isStopping() {

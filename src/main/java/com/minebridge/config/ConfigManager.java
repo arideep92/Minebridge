@@ -5,10 +5,7 @@ import com.minebridge.achievement.AdvancementCategory;
 import com.minebridge.death.DeathCategory;
 import com.minebridge.discord.DiscordEmbedFactory;
 import com.minebridge.discord.IntegrationMode;
-<<<<<<< HEAD
-=======
 import com.minebridge.hook.HookUtil;
->>>>>>> origin/main
 import org.bukkit.ChatColor;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.InvalidConfigurationException;
@@ -40,21 +37,6 @@ public final class ConfigManager {
             "messages.minecraft-to-discord-webhook",
             "messages.player-first-join");
     private static final Map<String, Set<String>> MESSAGE_PLACEHOLDERS = Map.of(
-<<<<<<< HEAD
-            "messages.minecraft-to-discord",
-            Set.of("player", "message", "timestamp", "server", "prefix"),
-            "messages.discord-to-minecraft",
-            Set.of("player", "display_name", "username", "message", "timestamp"),
-            "messages.player-join", Set.of("player", "timestamp", "server", "prefix"),
-            "messages.player-leave", Set.of("player", "timestamp", "server", "prefix"),
-            "messages.server-status", Set.of("online", "max", "server"),
-            "messages.player-list", Set.of("online", "max", "players", "server"));
-    private static final int MAX_TEMPLATE_LENGTH = 2000;
-    private static final Pattern SNOWFLAKE_PATTERN = Pattern.compile("[0-9]{17,20}");
-    private static final Pattern DISCORD_WEBHOOK_URL_PATTERN = Pattern.compile(
-            "^https://(discord\\.com|discordapp\\.com|canary\\.discord\\.com|ptb\\.discord\\.com)/api/webhooks/([0-9]{17,20})/([A-Za-z0-9_-]+)(?:\\?.*)?$");
-    private static final BigInteger MAX_UNSIGNED_64_BIT = new BigInteger("18446744073709551615");
-=======
             "messages.minecraft-to-discord", ConfigValidator.PLACEHOLDERS_MC_TO_DISCORD,
             "messages.minecraft-to-discord-webhook", ConfigValidator.PLACEHOLDERS_MC_TO_DISCORD,
             "messages.discord-to-minecraft", ConfigValidator.PLACEHOLDERS_DISCORD_TO_MC,
@@ -64,7 +46,6 @@ public final class ConfigManager {
             "messages.server-status", ConfigValidator.PLACEHOLDERS_SERVER_STATUS,
             "messages.player-list", ConfigValidator.PLACEHOLDERS_PLAYER_LIST);
     private static final int MAX_TEMPLATE_LENGTH = 2000;
->>>>>>> origin/main
     private static final Map<String, String> SAFE_MESSAGES = Map.of(
             "messages.minecraft-to-discord", "{prefix}{player}{suffix} » {message}",
             "messages.minecraft-to-discord-webhook", "{message}",
@@ -73,30 +54,11 @@ public final class ConfigManager {
             "messages.player-leave", "🔴 **{player}** left the server.",
             "messages.player-first-join", "🌟 Welcome **{player}** to the server for the first time!",
             "messages.server-status", "&7Server &8| &a{online}&7/&f{max} players online",
-<<<<<<< HEAD
-            "messages.player-list",
-            "&7Online players (&f{online}&7/&f{max}&7): {players}");
-    private static final Set<String> DEATH_PLACEHOLDERS =
-            Set.of("victim", "killer", "cause", "category", "server", "prefix");
-    private static final Set<String> DEATH_EMBED_PLACEHOLDERS =
-            Set.of("victim", "killer", "cause", "category", "message", "server", "prefix");
-    private static final Set<String> ACHIEVEMENT_PLACEHOLDERS =
-            Set.of("player", "title", "description", "category", "challenge", "server", "prefix");
-=======
             "messages.player-list", "&7Online players (&f{online}&7/&f{max}&7): {players}");
->>>>>>> origin/main
     private static final Map<String, String> DEFAULT_ACHIEVEMENT_MESSAGES = Map.of(
             "normal", "&a✦ {player} has made the advancement [{title}]!",
             "challenge", "&6🏆 {player} has completed the challenge [{title}]!");
 
-<<<<<<< HEAD
-    private final MineBridgePlugin plugin;
-    private volatile Settings settings = new Settings(
-            IntegrationMode.BOT,
-            "", "", true, true, SAFE_MESSAGES, true, true,
-            defaultDeathSettings(), defaultAchievementSettings(), defaultDiscordEventsSettings(),
-            defaultWebhookSettings(), "Minecraft Server", defaultEmbedFooterSettings(), true);
-=======
     private final Plugin plugin;
     private volatile ConfigSnapshot snapshot = ConfigSnapshot.defaultSnapshot();
     private volatile Settings settings = snapshot.toSettings();
@@ -128,45 +90,30 @@ public final class ConfigManager {
     public static CrossWorldSettings defaultCrossWorldSettings() {
         return new CrossWorldSettings(CrossWorldMode.GLOBAL, Set.of());
     }
->>>>>>> origin/main
 
     public record WebhookSettings(String url, String username, String avatarUrl) {
         public WebhookSettings {
             url = url == null ? "" : url.trim();
-<<<<<<< HEAD
-            username = username == null || username.isBlank() ? "{player}" : username.trim();
-=======
             username = username == null || username.isBlank() ? "{prefix}{player}" : username.trim();
->>>>>>> origin/main
             avatarUrl = avatarUrl == null ? "" : avatarUrl.trim();
         }
     }
 
     public record EmbedFooterSettings(String text, String iconUrl) {
         public EmbedFooterSettings {
-<<<<<<< HEAD
-            text = text == null || text.isBlank() ? DiscordEmbedFactory.DEFAULT_FOOTER : text.trim();
-=======
             text = (text == null || text.isBlank() || "MineBridge | Minecraft Events".equals(text))
                     ? DiscordEmbedFactory.DEFAULT_FOOTER : text.trim();
->>>>>>> origin/main
             iconUrl = iconUrl == null ? "" : iconUrl.trim();
         }
     }
 
     public static WebhookSettings defaultWebhookSettings() {
-<<<<<<< HEAD
-        return new WebhookSettings("", "{player}", "");
-=======
         return new WebhookSettings("", "{prefix}{player}", "");
->>>>>>> origin/main
     }
 
     public static EmbedFooterSettings defaultEmbedFooterSettings() {
         return new EmbedFooterSettings(DiscordEmbedFactory.DEFAULT_FOOTER, "");
     }
-<<<<<<< HEAD
-=======
 
     public record HybridSettings(IntegrationMode eventDelivery) {
         public HybridSettings {
@@ -263,7 +210,6 @@ public final class ConfigManager {
             return new IntegrationsSettings(true, true, true, true, true);
         }
     }
->>>>>>> origin/main
 
     public record Settings(
             IntegrationMode mode,
@@ -280,9 +226,6 @@ public final class ConfigManager {
             WebhookSettings webhook,
             String serverName,
             EmbedFooterSettings embedFooter,
-<<<<<<< HEAD
-            boolean updateCheckerEnabled) {
-=======
             boolean updateCheckerEnabled,
             CrossWorldSettings crossWorld,
             HybridSettings hybrid,
@@ -292,18 +235,12 @@ public final class ConfigManager {
             boolean deathsEnabled,
             boolean advancementsEnabled,
             IntegrationsSettings integrations) {
->>>>>>> origin/main
         public Settings {
             mode = mode == null ? IntegrationMode.BOT : mode;
             messages = Map.copyOf(messages);
             webhook = webhook == null ? defaultWebhookSettings() : webhook;
             serverName = serverName == null ? "Minecraft Server" : serverName;
             embedFooter = embedFooter == null ? defaultEmbedFooterSettings() : embedFooter;
-<<<<<<< HEAD
-        }
-
-        // Convenience constructors that preserve backward compatibility by defaulting updateCheckerEnabled to true.
-=======
             crossWorld = crossWorld == null ? defaultCrossWorldSettings() : crossWorld;
             hybrid = hybrid == null ? defaultHybridSettings() : hybrid;
             chatFormatting = chatFormatting == null ? defaultChatFormattingSettings() : chatFormatting;
@@ -437,7 +374,6 @@ public final class ConfigManager {
                     webhook, serverName, embedFooter, updateCheckerEnabled, defaultCrossWorldSettings());
         }
 
->>>>>>> origin/main
         public Settings(
                 String botToken,
                 String channelId,
@@ -826,23 +762,15 @@ public final class ConfigManager {
         }
 
         List<String> errors = new ArrayList<>();
-<<<<<<< HEAD
-        Object modeValue = configuration.get("discord.mode");
-=======
 
         // 1. Mode
         Object modeValue = config.get("discord.mode");
->>>>>>> origin/main
         IntegrationMode mode = IntegrationMode.BOT;
         if (modeValue != null) {
             if (modeValue instanceof String stringMode) {
                 mode = IntegrationMode.fromString(stringMode, null);
                 if (mode == null) {
-<<<<<<< HEAD
-                    errors.add("discord.mode must be either BOT or WEBHOOK.");
-=======
                     errors.add("discord.mode must be either BOT, WEBHOOK, or HYBRID.");
->>>>>>> origin/main
                     mode = IntegrationMode.BOT;
                 }
             } else {
@@ -850,10 +778,7 @@ public final class ConfigManager {
             }
         }
 
-<<<<<<< HEAD
-=======
         // 2. Bot token & channel
->>>>>>> origin/main
         String configuredToken = environmentToken == null || environmentToken.isBlank()
                 ? readStringOrDefault(config, "discord.bot-token", "", errors) : "";
         String channelId = readStringOrDefault(config, "discord.channel-id", "", errors);
@@ -889,29 +814,6 @@ public final class ConfigManager {
         Boolean serverStatusEnabled = serverStatusValue instanceof Boolean value ? value : null;
         Boolean playerListEnabled = playerListValue instanceof Boolean value ? value : null;
 
-<<<<<<< HEAD
-        DeathSettings deathMessages = readDeathSettings(configuration, errors);
-        AchievementSettings achievements = readAchievementSettings(configuration, errors);
-        DiscordEventsSettings discordEvents = readDiscordEventsSettings(configuration, errors);
-        WebhookSettings webhook = readWebhookSettings(configuration, errors);
-        EmbedFooterSettings embedFooter = readEmbedFooterSettings(
-                configuration, discordEvents.footer(), errors);
-        String serverName = readStringOrDefault(
-                configuration, "server.name", "Minecraft Server", errors);
-
-        Object updateCheckerSection = configuration.get("update-checker");
-        if (updateCheckerSection != null && !(updateCheckerSection instanceof ConfigurationSection)) {
-            errors.add("update-checker must be a configuration section.");
-        }
-        boolean updateCheckerEnabled = readBoolean(
-                configuration, "update-checker.enabled", true, errors);
-
-        Map<String, String> messages = new java.util.HashMap<>();
-        Map<String, Object> messageValues = new java.util.HashMap<>();
-        for (String key : MESSAGE_KEYS) {
-            Object value = configuration.get(key);
-            messageValues.put(key, value);
-=======
         boolean chatRelay = chatEnabled == null || chatEnabled;
         boolean joinLeave = eventsEnabled == null || eventsEnabled;
         boolean serverStatus = serverStatusEnabled == null || serverStatusEnabled;
@@ -957,7 +859,6 @@ public final class ConfigManager {
                 value = SAFE_MESSAGES.get(legacyKey);
             }
             messageValues.put(legacyKey, value);
->>>>>>> origin/main
             if (value instanceof String stringValue) {
                 messageMap.put(legacyKey, stringValue);
                 messageMap.put(modularKey, stringValue);
@@ -991,25 +892,6 @@ public final class ConfigManager {
                 achievements,
                 discordEvents);
         errors.addAll(validateConfiguration(mode, token, channelId, requireChannelId, webhook));
-<<<<<<< HEAD
-        if (errors.isEmpty()) {
-            return new Candidate(new Settings(
-                    mode,
-                    token,
-                    channelId,
-                    chatEnabled,
-                    eventsEnabled,
-                    Map.copyOf(messages),
-                    serverStatusEnabled,
-                    playerListEnabled,
-                    deathMessages,
-                    achievements,
-                    discordEvents,
-                    webhook,
-                    serverName,
-                    embedFooter,
-                    updateCheckerEnabled), List.of());
-=======
 
         boolean adminUpdateNotification = readBooleanFromSections(config, advanced, "notifications.admin-update-notification", true, errors);
         boolean adminUpdateNotificationOnJoin = readBooleanFromSections(config, advanced, "notifications.admin-update-notification-on-join", true, errors);
@@ -1084,7 +966,6 @@ public final class ConfigManager {
         } else if (!hasEventsDeaths && config != null && config.get("death-messages") != null
                 && !(config.get("death-messages") instanceof ConfigurationSection)) {
             errors.add("death-messages must be a configuration section.");
->>>>>>> origin/main
         }
 
         if (hasConfigDeaths && !hasEventsDeaths) {
@@ -1689,45 +1570,7 @@ public final class ConfigManager {
         return channelId;
     }
 
-<<<<<<< HEAD
-    private static WebhookSettings readWebhookSettings(
-            ConfigurationSection configuration, List<String> errors) {
-        Object sectionValue = configuration.get("discord.webhook");
-        if (sectionValue != null && !(sectionValue instanceof ConfigurationSection)) {
-            errors.add("discord.webhook must be a configuration section.");
-            return defaultWebhookSettings();
-        }
-        String url = readStringOrDefault(configuration, "discord.webhook.url", "", errors);
-        String username = readStringOrDefault(
-                configuration, "discord.webhook.username", "{player}", errors);
-        String avatarUrl = readStringOrDefault(
-                configuration, "discord.webhook.avatar-url", "", errors);
-        return new WebhookSettings(url, username, avatarUrl);
-    }
-
-    private static EmbedFooterSettings readEmbedFooterSettings(
-            ConfigurationSection configuration, String legacyFooter, List<String> errors) {
-        Object sectionValue = configuration.get("discord.embed");
-        if (sectionValue != null && !(sectionValue instanceof ConfigurationSection)) {
-            errors.add("discord.embed must be a configuration section.");
-        }
-        Object footerValue = configuration.get("discord.embed.footer");
-        if (footerValue != null && !(footerValue instanceof ConfigurationSection)) {
-            errors.add("discord.embed.footer must be a configuration section.");
-        }
-        String text = readStringOrDefault(configuration, "discord.embed.footer.text", "", errors);
-        String iconUrl = readStringOrDefault(configuration, "discord.embed.footer.icon-url", "", errors);
-        if (text == null || text.isBlank()) {
-            text = legacyFooter != null && !legacyFooter.isBlank()
-                    ? legacyFooter : DiscordEmbedFactory.DEFAULT_FOOTER;
-        }
-        return new EmbedFooterSettings(text, iconUrl);
-    }
-
-    private static boolean readBoolean(
-=======
     public static int readHexColor(
->>>>>>> origin/main
             ConfigurationSection configuration,
             String path,
             int defaultColor,
@@ -1913,78 +1756,20 @@ public final class ConfigManager {
     }
 
     public static boolean isValidWebhookUrl(String url) {
-<<<<<<< HEAD
-        if (url == null || url.isBlank()) {
-            return false;
-        }
-        var matcher = DISCORD_WEBHOOK_URL_PATTERN.matcher(url.trim());
-        if (!matcher.matches()) {
-            return false;
-        }
-        String snowflake = matcher.group(2);
-        return isValidSnowflake(snowflake);
-=======
         return ConfigValidator.isValidWebhookUrl(url);
->>>>>>> origin/main
     }
 
     public static String maskWebhookUrl(String url) {
         if (url == null || url.isBlank()) {
             return "";
         }
-<<<<<<< HEAD
-        var matcher = DISCORD_WEBHOOK_URL_PATTERN.matcher(url.trim());
-=======
         var matcher = ConfigValidator.DISCORD_WEBHOOK_URL_PATTERN.matcher(url.trim());
->>>>>>> origin/main
         if (matcher.matches()) {
             String host = matcher.group(1);
             String id = matcher.group(2);
             return "https://" + host + "/api/webhooks/" + id + "/********";
         }
         return "********";
-<<<<<<< HEAD
-    }
-
-    public static List<String> validateConfiguration(
-            IntegrationMode mode,
-            String token,
-            String channelId,
-            boolean requireChannelId,
-            WebhookSettings webhook) {
-        List<String> errors = new ArrayList<>();
-        if (mode == null || mode == IntegrationMode.BOT) {
-            if (!isValidBotToken(token)) {
-                errors.add(
-                        "Discord bot token is missing or invalid; set MINEBRIDGE_BOT_TOKEN "
-                                + "or discord.bot-token.");
-            }
-            boolean channelProvided = channelId != null && !channelId.isBlank();
-            if (requireChannelId ? !isValidChannelId(channelId)
-                    : (channelProvided && !isValidChannelId(channelId))) {
-                errors.add(
-                        "Discord channel ID is missing or invalid; set discord.channel-id "
-                                + "to the configured text channel's 17-20 digit ID.");
-            }
-        } else if (mode == IntegrationMode.WEBHOOK) {
-            String url = webhook != null ? webhook.url() : "";
-            if (url == null || url.isBlank()) {
-                errors.add("discord.webhook.url is required when discord.mode is WEBHOOK.");
-            } else if (!isValidWebhookUrl(url)) {
-                errors.add(
-                        "discord.webhook.url must be a valid HTTPS Discord webhook URL "
-                                + "(e.g. https://discord.com/api/webhooks/ID/TOKEN).");
-            }
-        }
-        return List.copyOf(errors);
-    }
-
-    public static List<String> validateConfiguration(String token, String channelId) {
-        return validateConfiguration(token, channelId, true);
-    }
-
-    public static List<String> validateConfiguration(
-=======
     }
 
     public static List<String> validateConfiguration(
@@ -2043,7 +1828,6 @@ public final class ConfigManager {
     }
 
     public static List<String> validateConfiguration(
->>>>>>> origin/main
             String token, String channelId, boolean requireChannelId) {
         return validateConfiguration(
                 IntegrationMode.BOT, token, channelId, requireChannelId, defaultWebhookSettings());
@@ -2066,21 +1850,6 @@ public final class ConfigManager {
     }
 
     public IntegrationMode mode() {
-<<<<<<< HEAD
-        return settings.mode();
-    }
-
-    public WebhookSettings webhook() {
-        return settings.webhook();
-    }
-
-    public String serverName() {
-        return settings.serverName();
-    }
-
-    public EmbedFooterSettings embedFooter() {
-        return settings.embedFooter();
-=======
         return settings != null ? settings.mode() : IntegrationMode.BOT;
     }
 
@@ -2102,7 +1871,6 @@ public final class ConfigManager {
 
     public ChatFormattingSettings chatFormatting() {
         return settings != null ? settings.chatFormatting() : defaultChatFormattingSettings();
->>>>>>> origin/main
     }
 
     public boolean chatEnabled() {
@@ -2169,10 +1937,6 @@ public final class ConfigManager {
             errors.add(path + " must be a boolean (true/false).");
         }
         return defaultValue;
-    }
-
-    public boolean updateCheckerEnabled() {
-        return settings.updateCheckerEnabled();
     }
 
     public String message(String key, String fallback) {

@@ -70,18 +70,6 @@ public final class DiscordEmbedFactory {
 
     public static MessageEmbed playerJoined(
             String player, String description, boolean firstJoin, String footer, String footerIconUrl) {
-<<<<<<< HEAD
-        return base(
-                firstJoin ? "WELCOME TO THE SERVER" : "PLAYER JOINED",
-                description,
-                firstJoin ? FIRST_JOIN_COLOR : JOIN_COLOR,
-                footer,
-                footerIconUrl,
-                Instant.now())
-                .addField("Player", limit(discordText(player), 512), true)
-                .addField("Status", "Online", true)
-                .build();
-=======
         String safePlayer = discordText(player != null && !player.isBlank() ? player : "Player");
         String avatarUrl = playerAvatarUrl(player);
         String authorName = firstJoin ? safePlayer + " joined for the first time!" : safePlayer + " joined the server";
@@ -97,7 +85,6 @@ public final class DiscordEmbedFactory {
 
         applyFooter(builder, footer, footerIconUrl);
         return builder.build();
->>>>>>> origin/main
     }
 
     public static MessageEmbed playerLeft(String player, String description, String footer) {
@@ -106,12 +93,6 @@ public final class DiscordEmbedFactory {
 
     public static MessageEmbed playerLeft(
             String player, String description, String footer, String footerIconUrl) {
-<<<<<<< HEAD
-        return base("PLAYER LEFT", description, LEAVE_COLOR, footer, footerIconUrl, Instant.now())
-                .addField("Player", discordText(player), true)
-                .addField("Status", "Offline", true)
-                .build();
-=======
         String safePlayer = discordText(player != null && !player.isBlank() ? player : "Player");
         String avatarUrl = playerAvatarUrl(player);
 
@@ -163,7 +144,6 @@ public final class DiscordEmbedFactory {
                 || trimmed.equals("🔴 **" + safePlayer + "** left the server.")
                 || trimmed.equals(raw + " left the server.")
                 || trimmed.equals("🔴 **" + raw + "** left the server.");
->>>>>>> origin/main
     }
 
     public static MessageEmbed advancement(
@@ -200,14 +180,6 @@ public final class DiscordEmbedFactory {
             String footer,
             String footerIconUrl,
             Instant timestamp) {
-<<<<<<< HEAD
-        EmbedBuilder builder = base(title, description, color, footer, footerIconUrl, timestamp)
-                .addField("Player", limit(discordText(player), 512), true)
-                .addField("Advancement", limit(discordText(advancement), 512), true)
-                .addField("Category", limit(discordText(category), 512), true);
-        if (challenge) {
-            builder.addField("Type", "Challenge", true);
-=======
         String safePlayer = discordText(player != null && !player.isBlank() ? player : "Player");
         String avatarUrl = playerAvatarUrl(player);
         String safeAdv = discordText(advancement != null ? advancement : "");
@@ -227,7 +199,6 @@ public final class DiscordEmbedFactory {
                 && !title.equalsIgnoreCase("CHALLENGE")
                 && !title.equalsIgnoreCase("CHALLENGE COMPLETED")) {
             builder.setTitle(limit(safe(title), 256));
->>>>>>> origin/main
         }
 
         if (description != null && !description.isBlank()
@@ -259,12 +230,9 @@ public final class DiscordEmbedFactory {
             int color,
             String footer,
             String footerIconUrl) {
-<<<<<<< HEAD
-=======
         int effectiveColor = color != 0
                 ? color
                 : categoryColor(context.category(), context.challenge());
->>>>>>> origin/main
         return advancement(
                 title,
                 description,
@@ -294,12 +262,6 @@ public final class DiscordEmbedFactory {
             int color,
             String footer,
             String footerIconUrl) {
-<<<<<<< HEAD
-        EmbedBuilder builder = base(title, description, color, footer, footerIconUrl, Instant.now())
-                .addField("Victim", limit(discordText(context.victim()), 512), true);
-        if (!context.killer().isBlank()) {
-            builder.addField("Killer", limit(discordText(context.killer()), 512), true);
-=======
         String victim = context != null && context.victim() != null ? context.victim() : "Player";
         String safeVictim = discordText(victim);
         String avatarUrl = playerAvatarUrl(victim);
@@ -314,7 +276,6 @@ public final class DiscordEmbedFactory {
                 && !title.equalsIgnoreCase("PLAYER DEATH")
                 && !title.equalsIgnoreCase("☠ Player death")) {
             builder.setTitle(limit(safe(title), 256));
->>>>>>> origin/main
         }
 
         if (description != null && !description.isBlank()) {
@@ -368,21 +329,8 @@ public final class DiscordEmbedFactory {
         EmbedBuilder builder = new EmbedBuilder()
                 .setTitle(limit(safe(title), 256))
                 .setDescription(limit(safe(description), 2048))
-<<<<<<< HEAD
-                .setColor(new Color(color & 0xFFFFFF))
-                .setTimestamp(timestamp == null ? Instant.now() : timestamp);
-        String safeFooter = footer == null || footer.isBlank()
-                ? DEFAULT_FOOTER : limit(safe(footer), 512);
-        String safeIcon = footerIconUrl != null ? footerIconUrl.trim() : "";
-        if (!safeIcon.isBlank()) {
-            builder.setFooter(safeFooter, safeIcon);
-        } else {
-            builder.setFooter(safeFooter);
-        }
-=======
                 .setColor(new Color(color & 0xFFFFFF));
         applyFooter(builder, footer, footerIconUrl);
->>>>>>> origin/main
         return builder;
     }
 
