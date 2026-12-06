@@ -40,3 +40,5 @@ config-local.yml
 
 .claude/
 backups/
+
+AGENT.md

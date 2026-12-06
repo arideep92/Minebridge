@@ -22,12 +22,17 @@ import org.bukkit.plugin.IllegalPluginAccessException;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
 public final class DiscordService {
 
+    static final long DEFAULT_SHUTDOWN_EMBED_TIMEOUT_MS = 1500L;
     private static final int OUTGOING_QUEUE_CAPACITY = 100;
     private static final long DIAGNOSTIC_INTERVAL_NANOS = 30_000_000_000L;
     private static final long CONNECTION_TIMEOUT_NANOS = 45_000_000_000L;
@@ -47,6 +52,7 @@ public final class DiscordService {
     private final Function<ConfigManager.Settings, JDA> clientFactory;
     private final Consumer<String> infoLogger;
     private final Consumer<String> warningLogger;
+    private final Consumer<String> inboundBroadcaster;
 
     private volatile JDA jda;
     private volatile JDA pendingJda;
@@ -85,11 +91,22 @@ public final class DiscordService {
             Function<ConfigManager.Settings, JDA> clientFactory,
             Consumer<String> infoLogger,
             Consumer<String> warningLogger) {
+        this(plugin, config, clientFactory, infoLogger, warningLogger, null);
+    }
+
+    DiscordService(
+            MineBridgePlugin plugin,
+            ConfigManager config,
+            Function<ConfigManager.Settings, JDA> clientFactory,
+            Consumer<String> infoLogger,
+            Consumer<String> warningLogger,
+            Consumer<String> inboundBroadcaster) {
         this.plugin = plugin;
         this.config = config;
         this.clientFactory = clientFactory != null ? clientFactory : this::createClient;
         this.infoLogger = infoLogger != null ? infoLogger : ignored -> { };
         this.warningLogger = warningLogger != null ? warningLogger : ignored -> { };
+        this.inboundBroadcaster = inboundBroadcaster;
         this.inboundProcessor = new InboundMessageProcessor<>(
                 InboundMessageProcessor.DEFAULT_CAPACITY,
                 InboundMessageProcessor.DEFAULT_BATCH_SIZE,
@@ -100,6 +117,10 @@ public final class DiscordService {
                         InboundMessageProcessor.DEFAULT_GLOBAL_REFILL_NANOS,
                         System::nanoTime),
                 task -> {
+                    if (inboundBroadcaster != null) {
+                        task.run();
+                        return true;
+                    }
                     if (plugin == null) {
                         return false;
                     }
@@ -149,7 +170,7 @@ public final class DiscordService {
     }
 
     public boolean start(Consumer<ReloadResult> callback) {
-        ConfigManager.Settings settings = config.currentSettings();
+        ConfigManager.Settings settings = config != null ? config.currentSettings() : null;
         List<String> errors = ConfigManager.validateConfiguration(settings);
         if (!errors.isEmpty()) {
             reportConfigurationErrors(errors);
@@ -316,7 +337,7 @@ public final class DiscordService {
             JDA current = jda;
             String state = current == null
                     ? lastConnectionState : current.getStatus().name();
-            String channelId = config.getChannelId();
+            String channelId = config != null ? config.getChannelId() : "";
             boolean channelAvailable = current != null
                     && current.getStatus() == JDA.Status.CONNECTED
                     && channelId != null
@@ -329,8 +350,13 @@ public final class DiscordService {
                     outgoingQueue.size(),
                     outgoingQueue.capacity(),
                     uptimeMillis,
+<<<<<<< HEAD
                     config.chatEnabled(),
                     config.eventsEnabled(),
+=======
+                    config != null && config.chatEnabled(),
+                    config != null && config.eventsEnabled(),
+>>>>>>> origin/main
                     outgoingDropped.get(),
                     false);
         }
@@ -381,6 +407,56 @@ public final class DiscordService {
                                 "embed-api-rejected",
                                 formatFailureDiagnostic(
                                         "Discord rejected an announcement embed", error))));
+    }
+
+    public void sendPlainMessage(String channelId, String message) {
+        if (message == null || message.isBlank()) {
+            return;
+        }
+        if (!RelayMessageFormatter.isWithinDiscordLimit(message)) {
+            warnRateLimited(
+                    "outgoing-too-long",
+                    "An outgoing message exceeded Discord's 2000-character limit and was dropped.");
+            return;
+        }
+        sendNotificationRequest(channelId, channel -> channel.sendMessage(message)
+                .setAllowedMentions(List.of())
+                .queue(
+                        ignored -> { },
+                        error -> warnRateLimited(
+                                "outgoing-api-rejected",
+                                formatFailureDiagnostic(
+                                        "Discord rejected an announcement message", error))));
+    }
+
+    public void sendEventEmbedSync(String channelId, MessageEmbed embed, long timeoutMillis) {
+        if (embed == null) {
+            return;
+        }
+        MessageCreateData message = DiscordEmbedFactory.createMessageData(embed);
+        sendNotificationRequest(channelId, channel -> {
+            CompletableFuture<Void> completed = new CompletableFuture<>();
+            channel.sendMessage(message).queue(
+                    ignored -> completed.complete(null),
+                    error -> {
+                        warnRateLimited(
+                                "embed-api-rejected",
+                                formatFailureDiagnostic(
+                                        "Discord rejected an announcement embed", error));
+                        completed.completeExceptionally(error);
+                    });
+            try {
+                completed.get(Math.max(1L, timeoutMillis), TimeUnit.MILLISECONDS);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            } catch (TimeoutException exception) {
+                warnRateLimited(
+                        "embed-api-timeout",
+                        "Timed out waiting to deliver Discord announcement embed during shutdown.");
+            } catch (ExecutionException ignored) {
+                // Already logged by queue error callback.
+            }
+        });
     }
 
     private void sendNotificationRequest(
@@ -455,7 +531,7 @@ public final class DiscordService {
                 return;
             }
 
-            String channelId = config.getChannelId();
+            String channelId = config != null ? config.getChannelId() : "";
             channel = channelId == null || channelId.isBlank()
                     ? null : current.getTextChannelById(channelId);
             if (channel == null) {
@@ -502,6 +578,10 @@ public final class DiscordService {
     public boolean isConnected() {
         JDA current = jda;
         return current != null && current.getStatus() == JDA.Status.CONNECTED;
+    }
+
+    public boolean isStopping() {
+        return stopping;
     }
 
     public ConfigManager.Settings captureIncomingSettings(JDA source) {
@@ -583,7 +663,9 @@ public final class DiscordService {
                 ConfigManager.Settings activatedSettings = pendingSettings;
                 previous = jda;
                 boolean activated = reloadRequests.runIfCurrent(pendingRequestId, () -> {
-                    config.commit(new ConfigManager.Candidate(activatedSettings, List.of()));
+                    if (config != null) {
+                        config.commit(new ConfigManager.Candidate(activatedSettings, List.of()));
+                    }
                     jda = source;
                     incomingClient.activate(source, activatedSettings);
                 });
@@ -691,67 +773,15 @@ public final class DiscordService {
     }
 
     static String formatFailureDiagnostic(String baseMessage, Throwable error) {
-        String prefix = baseMessage == null || baseMessage.isBlank()
-                ? "Discord operation failed"
-                : baseMessage.endsWith(".")
-                        ? baseMessage.substring(0, baseMessage.length() - 1)
-                        : baseMessage;
-        if (error == null) {
-            return prefix + " (UnknownError).";
-        }
-
-        List<String> details = new ArrayList<>();
-        details.add(simpleTypeName(error));
-        if (error instanceof ErrorResponseException apiError) {
-            details.add("code=" + apiError.getErrorCode());
-            Response response = apiError.getResponse();
-            if (response != null && response.code > 0) {
-                details.add("HTTP " + response.code);
-            }
-            ErrorResponse errorResponse = apiError.getErrorResponse();
-            if (errorResponse != null && errorResponse.getMeaning() != null
-                    && !errorResponse.getMeaning().isBlank()) {
-                details.add(errorResponse.getMeaning());
-            }
-        } else if (error instanceof PermissionException permissionError) {
-            Permission permission = permissionError.getPermission();
-            if (permission != null) {
-                details.add("missing permission=" + permission.getName());
-            }
-        } else if (error instanceof RateLimitedException rateLimited) {
-            details.add("retryAfterMs=" + rateLimited.getRetryAfter());
-        } else if (error.getCause() != null && error.getCause() != error) {
-            details.add("cause=" + simpleTypeName(error.getCause()));
-        }
-        return prefix + " (" + String.join(", ", details) + ").";
+        return DiscordDiagnosticFormatter.formatFailureDiagnostic(baseMessage, error);
     }
 
     static String formatGatewayDisconnectDiagnostic(CloseCode closeCode, boolean closedByServer) {
-        if (closeCode == null) {
-            return "Discord gateway disconnected; JDA will attempt to resume or reconnect.";
-        }
-        String origin = closedByServer ? "server" : "client";
-        if (!closeCode.isReconnect()) {
-            return "Discord gateway disconnected by " + origin + " with non-reconnectable close code "
-                    + closeCode.getCode() + " (" + closeCode.getMeaning()
-                    + "). Check bot token and configured gateway intents.";
-        }
-        return "Discord gateway disconnected by " + origin + " (code "
-                + closeCode.getCode() + ": " + closeCode.getMeaning()
-                + "); JDA will attempt to resume or reconnect.";
+        return DiscordDiagnosticFormatter.formatGatewayDisconnectDiagnostic(closeCode, closedByServer);
     }
 
     static String formatGatewayShutdownDiagnostic(CloseCode closeCode, int code) {
-        if (closeCode != null) {
-            return "Discord gateway shut down (code " + closeCode.getCode()
-                    + ": " + closeCode.getMeaning() + ").";
-        }
-        return "Discord gateway shut down (code " + code + ").";
-    }
-
-    private static String simpleTypeName(Throwable throwable) {
-        String simpleName = throwable.getClass().getSimpleName();
-        return simpleName.isEmpty() ? throwable.getClass().getName() : simpleName;
+        return DiscordDiagnosticFormatter.formatGatewayShutdownDiagnostic(closeCode, code);
     }
 
     private void checkConnectionHealth() {
@@ -893,18 +923,37 @@ public final class DiscordService {
     }
 
     private void broadcastIncoming(InboundMessageProcessor.ChatMessage message) {
-        if (!plugin.isEnabled()) {
+        if (inboundBroadcaster == null && (plugin == null || !plugin.isEnabled())) {
             return;
         }
-        String formatted = RelayMessageFormatter.formatForMinecraft(
-                config.color(message.template()),
-                message.player(),
-                message.displayName(),
-                message.username(),
-                message.content(),
-                message.timestamp());
-        if (plugin.isEnabled()) {
-            plugin.getServer().broadcastMessage(formatted);
+        try {
+            ConfigManager.DiscordChatFormattingSettings discordFormatting =
+                    config != null && config.currentSettings() != null && config.currentSettings().chatFormatting() != null
+                            ? config.currentSettings().chatFormatting().discordToMinecraft()
+                            : ConfigManager.defaultDiscordChatFormattingSettings();
+
+            String formatted = RelayMessageFormatter.formatForMinecraft(
+                    config != null ? config.color(message.template()) : message.template(),
+                    message.player(),
+                    message.displayName(),
+                    message.username(),
+                    message.nickname(),
+                    message.content(),
+                    message.timestamp(),
+                    config != null && config.currentSettings() != null ? config.currentSettings().serverName() : "",
+                    "",
+                    "",
+                    message.channel(),
+                    discordFormatting.toOptions());
+            if (inboundBroadcaster != null) {
+                inboundBroadcaster.accept(formatted);
+            } else if (plugin != null && plugin.isEnabled()) {
+                plugin.getServer().broadcastMessage(formatted);
+            }
+        } catch (RuntimeException exception) {
+            warnRateLimited(
+                    "inbound-broadcast-failed",
+                    formatFailureDiagnostic("Failed to broadcast an inbound Discord message", exception));
         }
     }
 

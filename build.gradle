@@ -6,7 +6,11 @@ plugins {
 }
 
 group = 'com.minebridge'
+<<<<<<< HEAD
 version = '1.3.0'
+=======
+version = '1.4.2'
+>>>>>>> origin/main
 
 repositories {
     mavenCentral()
@@ -38,6 +42,7 @@ java {
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
     options.release = 21
+    options.compilerArgs.addAll(['-Xlint:all', '-Xlint:-processing'])
 }
 
 tasks.jar {
@@ -47,6 +52,17 @@ tasks.jar {
 tasks.shadowJar {
     archiveClassifier = ''
     mergeServiceFiles()
+
+    relocate 'net.dv8tion', 'com.minebridge.libs.jda'
+    relocate 'com.fasterxml.jackson', 'com.minebridge.libs.jackson'
+    relocate 'okhttp3', 'com.minebridge.libs.okhttp3'
+    relocate 'okio', 'com.minebridge.libs.okio'
+    relocate 'gnu.trove', 'com.minebridge.libs.trove'
+    relocate 'org.apache.commons.collections4', 'com.minebridge.libs.commons.collections4'
+    relocate 'com.neovisionaries', 'com.minebridge.libs.neovisionaries'
+    relocate 'kotlin', 'com.minebridge.libs.kotlin'
+    relocate 'org.jetbrains', 'com.minebridge.libs.jetbrains'
+    relocate 'org.intellij', 'com.minebridge.libs.intellij'
 
     // Non-runtime build and Kotlin compiler metadata.
     exclude 'META-INF/maven/**'
@@ -74,6 +90,13 @@ tasks.shadowJar {
 
 tasks.test {
     useJUnitPlatform()
+    testLogging {
+        afterSuite { desc, result ->
+            if (!desc.parent) {
+                println "Test Summary: ${result.testCount} tests, ${result.successfulTestCount} passed, ${result.failedTestCount} failed, ${result.skippedTestCount} skipped"
+            }
+        }
+    }
 }
 
 tasks.build {

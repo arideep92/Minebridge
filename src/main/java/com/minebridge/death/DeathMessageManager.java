@@ -16,12 +16,15 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 
+import java.util.function.Consumer;
+
 public final class DeathMessageManager {
 
     private final MineBridgePlugin plugin;
     private final ConfigManager config;
     private final DiscordDeathNotifier discordNotifier;
     private final DiscordEventDeduplicator deduplicator = new DiscordEventDeduplicator();
+    private final Consumer<String> minecraftBroadcaster;
 
     public DeathMessageManager(
             MineBridgePlugin plugin, ConfigManager config, DiscordService discord) {
@@ -43,15 +46,32 @@ public final class DeathMessageManager {
 
     public DeathMessageManager(
             MineBridgePlugin plugin, ConfigManager config, DiscordEventNotifier notifier) {
+        this(
+                plugin,
+                config,
+                notifier,
+                message -> {
+                    if (plugin != null && plugin.getServer() != null) {
+                        plugin.getServer().broadcastMessage(message);
+                    }
+                });
+    }
+
+    DeathMessageManager(
+            MineBridgePlugin plugin,
+            ConfigManager config,
+            DiscordEventNotifier notifier,
+            Consumer<String> minecraftBroadcaster) {
         this.plugin = plugin;
         this.config = config;
         this.discordNotifier = new DiscordDeathNotifier(notifier);
+        this.minecraftBroadcaster = minecraftBroadcaster;
     }
 
     public void handleDeath(PlayerDeathEvent event) {
         ConfigManager.Settings currentSettings = config.currentSettings();
         DeathSettings settings = currentSettings.deathMessages();
-        if (!settings.enabled()) {
+        if (!currentSettings.deathsEnabled() || !settings.enabled()) {
             return;
         }
 
@@ -78,14 +98,17 @@ public final class DeathMessageManager {
                 victim.getName(),
                 killerName,
                 DeathMessageClassifier.describe(damageCause),
-                category);
+                category,
+                victim.getUniqueId());
         String template = settings.messages().getOrDefault(
                 category.key(), settings.messages().getOrDefault("other", "&c☠ {victim} died"));
         String minecraftMessage = DeathMessageFormatter.formatMinecraft(template, context);
 
         if (DeathMessagePolicy.shouldBroadcastMinecraft(settings, category)) {
             event.setDeathMessage(null);
-            plugin.getServer().broadcastMessage(minecraftMessage);
+            if (minecraftBroadcaster != null) {
+                minecraftBroadcaster.accept(minecraftMessage);
+            }
         }
         if (DeathMessagePolicy.shouldNotifyDiscord(settings, category)) {
             ConfigManager.DiscordEventsSettings eventSettings =

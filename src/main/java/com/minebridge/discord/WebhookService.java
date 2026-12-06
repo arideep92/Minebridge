@@ -15,9 +15,20 @@ import okhttp3.Response;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
+<<<<<<< HEAD
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+=======
+import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+>>>>>>> origin/main
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -32,6 +43,10 @@ public final class WebhookService {
     public static final int DEFAULT_QUEUE_CAPACITY = 100;
     public static final int MAX_RETRIES = 3;
     private static final long DEFAULT_DIAGNOSTIC_INTERVAL_NANOS = 30_000_000_000L;
+<<<<<<< HEAD
+=======
+    private static final long SHUTDOWN_DRAIN_TIMEOUT_NANOS = TimeUnit.MILLISECONDS.toNanos(1500);
+>>>>>>> origin/main
     private static final MediaType JSON_MEDIA_TYPE =
             MediaType.parse("application/json; charset=utf-8");
 
@@ -42,6 +57,7 @@ public final class WebhookService {
     private final Consumer<String> warningLogger;
     private final BlockingMessageQueue outgoingQueue;
     private final AtomicLong outgoingDropped = new AtomicLong(0);
+<<<<<<< HEAD
     private final AtomicReference<Call> activeCall = new AtomicReference<>();
     private final RateLimitedDiagnostics diagnostics =
             new RateLimitedDiagnostics(DEFAULT_DIAGNOSTIC_INTERVAL_NANOS);
@@ -50,20 +66,44 @@ public final class WebhookService {
     private volatile boolean stopping = false;
     private volatile long rateLimitDeadlineNanos = 0L;
     private volatile RetryItem pendingRetry = null;
+=======
+    private final RateLimitedDiagnostics diagnostics =
+            new RateLimitedDiagnostics(DEFAULT_DIAGNOSTIC_INTERVAL_NANOS);
+    private final SkinAvatarService skinAvatarService;
+    private final Object enqueueLock = new Object();
+    private final Object dispatchLock = new Object();
+    private final Object accountingLock = new Object();
+    private final AtomicReference<Call> activeCall = new AtomicReference<>();
+
+    private volatile String state = "NOT_STARTED";
+    private volatile boolean stopping = false;
+    private volatile boolean shutdownTimedOut = false;
+    private volatile long rateLimitDeadlineNanos = 0L;
+    private volatile RetryItem pendingRetry = null;
+    private RetryItem inFlightItem = null;
+>>>>>>> origin/main
     private ScheduledExecutorService backgroundExecutor = null;
 
     record RetryItem(String payloadJson, int attemptCount) {
     }
 
     public WebhookService(ConfigManager config) {
+<<<<<<< HEAD
         this(config, null, null, null);
+=======
+        this(config, null, null, null, null);
+>>>>>>> origin/main
     }
 
     public WebhookService(
             ConfigManager config,
             Consumer<String> infoLogger,
             Consumer<String> warningLogger) {
+<<<<<<< HEAD
         this(config, null, infoLogger, warningLogger);
+=======
+        this(config, null, infoLogger, warningLogger, null);
+>>>>>>> origin/main
     }
 
     public WebhookService(
@@ -71,9 +111,25 @@ public final class WebhookService {
             Call.Factory callFactory,
             Consumer<String> infoLogger,
             Consumer<String> warningLogger) {
+<<<<<<< HEAD
         this.config = config;
         this.infoLogger = infoLogger != null ? infoLogger : ignored -> { };
         this.warningLogger = warningLogger != null ? warningLogger : ignored -> { };
+=======
+        this(config, callFactory, infoLogger, warningLogger, null);
+    }
+
+    public WebhookService(
+            ConfigManager config,
+            Call.Factory callFactory,
+            Consumer<String> infoLogger,
+            Consumer<String> warningLogger,
+            SkinAvatarService skinAvatarService) {
+        this.config = config;
+        this.infoLogger = infoLogger != null ? infoLogger : ignored -> { };
+        this.warningLogger = warningLogger != null ? warningLogger : ignored -> { };
+        this.skinAvatarService = skinAvatarService != null ? skinAvatarService : new SkinAvatarService();
+>>>>>>> origin/main
         this.outgoingQueue = new BlockingMessageQueue(DEFAULT_QUEUE_CAPACITY);
 
         if (callFactory == null) {
@@ -107,6 +163,7 @@ public final class WebhookService {
     }
 
     public synchronized void stop() {
+<<<<<<< HEAD
         stopping = true;
         state = "STOPPED";
         outgoingQueue.close();
@@ -118,6 +175,41 @@ public final class WebhookService {
             backgroundExecutor.shutdownNow();
             backgroundExecutor = null;
         }
+=======
+        synchronized (enqueueLock) {
+            if (stopping && "STOPPED".equals(state)) {
+                return;
+            }
+            stopping = true;
+            state = "STOPPED";
+        }
+
+        long deadlineNanos = System.nanoTime() + SHUTDOWN_DRAIN_TIMEOUT_NANOS;
+
+        ScheduledExecutorService executor = backgroundExecutor;
+        backgroundExecutor = null;
+        if (executor != null) {
+            executor.shutdown();
+            long remainingNanos = deadlineNanos - System.nanoTime();
+            boolean terminated = false;
+            if (remainingNanos > 0L) {
+                try {
+                    terminated = executor.awaitTermination(remainingNanos, TimeUnit.NANOSECONDS);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            if (!terminated) {
+                abortActiveAndQueuedAtDeadline();
+                executor.shutdownNow();
+            }
+        }
+
+        drainOutgoingOnShutdown(deadlineNanos);
+        outgoingQueue.close();
+        skinAvatarService.clear();
+
+>>>>>>> origin/main
         if (defaultClient != null) {
             defaultClient.dispatcher().cancelAll();
             defaultClient.dispatcher().executorService().shutdown();
@@ -126,11 +218,166 @@ public final class WebhookService {
         infoLogger.accept("Discord Webhook service stopped.");
     }
 
+<<<<<<< HEAD
     public boolean send(String content) {
         ConfigManager.WebhookSettings webhook = getWebhookSettings();
         String username = webhook != null ? webhook.username() : "{player}";
         String avatarUrl = webhook != null ? webhook.avatarUrl() : "";
         return send(username, avatarUrl, content);
+=======
+    private void drainOutgoingOnShutdown(long deadlineNanos) {
+        synchronized (accountingLock) {
+            if (shutdownTimedOut) {
+                drainRemainingQueueLocked();
+                return;
+            }
+            if (pendingRetry == null && inFlightItem == null && outgoingQueue.isEmpty()) {
+                return;
+            }
+        }
+
+        long remainingNanos = deadlineNanos - System.nanoTime();
+        if (remainingNanos > 0L) {
+            ExecutorService drainExecutor = Executors.newSingleThreadExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "MineBridge-WebhookShutdownDrain");
+                thread.setDaemon(true);
+                return thread;
+            });
+            Future<?> drainFuture = drainExecutor.submit(() -> {
+                synchronized (dispatchLock) {
+                    while (!Thread.currentThread().isInterrupted()
+                            && !shutdownTimedOut
+                            && System.nanoTime() < deadlineNanos) {
+                        synchronized (accountingLock) {
+                            if (shutdownTimedOut) {
+                                break;
+                            }
+                            if (pendingRetry == null && outgoingQueue.isEmpty()) {
+                                break;
+                            }
+                            if (pendingRetry != null && System.nanoTime() < rateLimitDeadlineNanos) {
+                                outgoingDropped.incrementAndGet();
+                                pendingRetry = null;
+                                continue;
+                            }
+                        }
+                        if (!dispatchNextInternal()) {
+                            break;
+                        }
+                    }
+                }
+            });
+
+            try {
+                long waitNanos = deadlineNanos - System.nanoTime();
+                if (waitNanos > 0L) {
+                    drainFuture.get(waitNanos, TimeUnit.NANOSECONDS);
+                } else {
+                    abortActiveAndQueuedAtDeadline();
+                    drainExecutor.shutdownNow();
+                }
+            } catch (TimeoutException timeout) {
+                abortActiveAndQueuedAtDeadline();
+                drainExecutor.shutdownNow();
+            } catch (InterruptedException interrupted) {
+                abortActiveAndQueuedAtDeadline();
+                drainExecutor.shutdownNow();
+                Thread.currentThread().interrupt();
+            } catch (ExecutionException ignored) {
+                drainExecutor.shutdownNow();
+            } finally {
+                drainExecutor.shutdownNow();
+            }
+        } else {
+            abortActiveAndQueuedAtDeadline();
+        }
+
+        synchronized (accountingLock) {
+            if (pendingRetry != null) {
+                outgoingDropped.incrementAndGet();
+                pendingRetry = null;
+            }
+            drainRemainingQueueLocked();
+        }
+    }
+
+    private void abortActiveAndQueuedAtDeadline() {
+        synchronized (accountingLock) {
+            shutdownTimedOut = true;
+            if (inFlightItem != null) {
+                outgoingDropped.incrementAndGet();
+                inFlightItem = null;
+            }
+            if (pendingRetry != null) {
+                outgoingDropped.incrementAndGet();
+                pendingRetry = null;
+            }
+        }
+        Call inFlight = activeCall.get();
+        if (inFlight != null) {
+            inFlight.cancel();
+        }
+    }
+
+    private void drainRemainingQueueLocked() {
+        while (outgoingQueue.poll() != null) {
+            outgoingDropped.incrementAndGet();
+        }
+    }
+
+    public boolean send(String content) {
+        ConfigManager.WebhookSettings webhook = getWebhookSettings();
+        return send(resolveServerFallbackUsername(webhook), clearPlayerTemplateAvatar(webhook), content);
+    }
+
+    private String resolveServerFallbackUsername(ConfigManager.WebhookSettings webhook) {
+        String username = webhook != null ? webhook.username() : "{player}";
+        if (username != null && (username.contains("{player}") || username.contains("{prefix}") || username.contains("{suffix}"))) {
+            return getServerName();
+        }
+        return username;
+    }
+
+    private String clearPlayerTemplateAvatar(ConfigManager.WebhookSettings webhook) {
+        String avatarUrl = webhook != null ? webhook.avatarUrl() : "";
+        if (avatarUrl != null && (avatarUrl.contains("{player}") || avatarUrl.contains("{uuid}"))) {
+            return "";
+        }
+        return avatarUrl;
+    }
+
+    public static String sanitizeWebhookUsername(String username) {
+        if (username == null || username.isBlank()) {
+            return "Minecraft";
+        }
+        String sanitized = username.trim()
+                .replace("@everyone", "@\u200Beveryone")
+                .replace("@here", "@\u200Bhere");
+        if ("clyde".equalsIgnoreCase(sanitized)) {
+            sanitized = "Player";
+        }
+        if (sanitized.length() > 80) {
+            sanitized = sanitized.substring(0, 80).trim();
+        }
+        return sanitized.isEmpty() ? "Minecraft" : sanitized;
+    }
+
+    public static String sanitizeAvatarUrl(String avatarUrl) {
+        if (avatarUrl == null || avatarUrl.isBlank()) {
+            return "";
+        }
+        String trimmed = avatarUrl.trim();
+        if ("none".equalsIgnoreCase(trimmed) || "disabled".equalsIgnoreCase(trimmed)) {
+            return "";
+        }
+        if (trimmed.length() > 2048) {
+            return "";
+        }
+        if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+            return "";
+        }
+        return trimmed;
+>>>>>>> origin/main
     }
 
     public boolean send(String username, String avatarUrl, String content) {
@@ -147,6 +394,7 @@ public final class WebhookService {
             return false;
         }
 
+<<<<<<< HEAD
         String payload = buildPayload(
                 content,
                 username,
@@ -155,10 +403,80 @@ public final class WebhookService {
                 getServerName(),
                 getEmbedFooterSettings());
         return enqueuePayload(payload);
+=======
+        String safeUsername = sanitizeWebhookUsername(username);
+        String safeAvatar = sanitizeAvatarUrl(avatarUrl);
+
+        List<String> segments = WebhookMessageSplitter.split(content);
+        if (segments.isEmpty()) {
+            return false;
+        }
+
+        boolean allEnqueued = true;
+        for (String segment : segments) {
+            String payload = buildPayload(
+                    segment,
+                    safeUsername,
+                    safeAvatar,
+                    List.of(),
+                    getServerName(),
+                    getEmbedFooterSettings());
+            if (!enqueuePayload(payload)) {
+                allEnqueued = false;
+            }
+        }
+        return allEnqueued;
+    }
+
+    public SkinAvatarService getSkinAvatarService() {
+        return skinAvatarService;
+    }
+
+    public String getFallbackAvatarUrl() {
+        return sanitizeAvatarUrl(clearPlayerTemplateAvatar(getWebhookSettings()));
+    }
+
+    public String resolvePlayerAvatarUrl(UUID playerUuid) {
+        if (playerUuid == null) {
+            return getFallbackAvatarUrl();
+        }
+        try {
+            ConfigManager.WebhookSettings webhook = getWebhookSettings();
+            String configured = webhook != null ? webhook.avatarUrl() : null;
+            if (configured != null && !configured.isBlank()) {
+                String trimmed = configured.trim();
+                if ("none".equalsIgnoreCase(trimmed) || "disabled".equalsIgnoreCase(trimmed)) {
+                    return "";
+                }
+                if ((trimmed.contains("{player}") || trimmed.contains("{uuid}"))
+                        && !SkinAvatarService.isDefaultOrCrafatar(trimmed)) {
+                    return skinAvatarService.getAvatarUrl(playerUuid, null, trimmed, getServerName());
+                }
+            }
+            return skinAvatarService.getPlayerAvatar(playerUuid, getFallbackAvatarUrl());
+        } catch (Exception e) {
+            return getFallbackAvatarUrl();
+        }
+    }
+
+    public boolean sendPlayer(UUID playerUuid, String username, String content) {
+        String avatarUrl = resolvePlayerAvatarUrl(playerUuid);
+        return send(username, avatarUrl, content);
+    }
+
+    public boolean sendPlayerEmbed(MessageEmbed embed, UUID playerUuid) {
+        return sendPlayerEmbed(resolveServerFallbackUsername(getWebhookSettings()), embed, playerUuid);
+    }
+
+    public boolean sendPlayerEmbed(String username, MessageEmbed embed, UUID playerUuid) {
+        String avatarUrl = resolvePlayerAvatarUrl(playerUuid);
+        return sendEmbed(username, avatarUrl, embed);
+>>>>>>> origin/main
     }
 
     public boolean sendEmbed(MessageEmbed embed) {
         ConfigManager.WebhookSettings webhook = getWebhookSettings();
+<<<<<<< HEAD
         String username = webhook != null ? webhook.username() : "{player}";
         String avatarUrl = webhook != null ? webhook.avatarUrl() : "";
         if (username != null && username.equals("{player}")) {
@@ -168,6 +486,9 @@ public final class WebhookService {
             avatarUrl = "";
         }
         return sendEmbed(username, avatarUrl, embed);
+=======
+        return sendEmbed(resolveServerFallbackUsername(webhook), clearPlayerTemplateAvatar(webhook), embed);
+>>>>>>> origin/main
     }
 
     public boolean sendEmbed(String username, String avatarUrl, MessageEmbed embed) {
@@ -195,10 +516,26 @@ public final class WebhookService {
     }
 
     private boolean enqueuePayload(String payload) {
+<<<<<<< HEAD
         boolean offered = outgoingQueue.offer(payload);
         if (!offered) {
             outgoingDropped.incrementAndGet();
             warnRateLimited("queue-full", "Discord webhook outgoing queue is full; message was dropped.");
+=======
+        boolean offered;
+        synchronized (enqueueLock) {
+            if (stopping) {
+                outgoingDropped.incrementAndGet();
+                return false;
+            }
+            offered = outgoingQueue.offer(payload);
+        }
+        if (!offered) {
+            outgoingDropped.incrementAndGet();
+            if (!stopping) {
+                warnRateLimited("queue-full", "Discord webhook outgoing queue is full; message was dropped.");
+            }
+>>>>>>> origin/main
             return false;
         }
         return true;
@@ -222,6 +559,7 @@ public final class WebhookService {
         if (stopping) {
             return;
         }
+<<<<<<< HEAD
         if (System.nanoTime() < rateLimitDeadlineNanos) {
             return;
         }
@@ -233,16 +571,58 @@ public final class WebhookService {
                 return;
             }
             item = new RetryItem(payload, 1);
+=======
+        synchronized (dispatchLock) {
+            if (stopping || System.nanoTime() < rateLimitDeadlineNanos) {
+                return;
+            }
+            dispatchNextInternal();
+        }
+    }
+
+    private boolean dispatchNextInternal() {
+        RetryItem item;
+        synchronized (accountingLock) {
+            if (shutdownTimedOut) {
+                return false;
+            }
+            if (pendingRetry != null) {
+                item = pendingRetry;
+                pendingRetry = null;
+            } else {
+                String payload = outgoingQueue.poll();
+                if (payload == null) {
+                    return false;
+                }
+                item = new RetryItem(payload, 1);
+            }
+            inFlightItem = item;
+>>>>>>> origin/main
         }
 
         String webhookUrl = getWebhookUrl();
         if (!ConfigManager.isValidWebhookUrl(webhookUrl)) {
+<<<<<<< HEAD
             outgoingDropped.incrementAndGet();
             pendingRetry = null;
             state = "INVALID_WEBHOOK";
             warnRateLimited("invalid-webhook-url",
                     "Discord webhook destination is invalid; message dropped without logging destination.");
             return;
+=======
+            synchronized (accountingLock) {
+                inFlightItem = null;
+                if (!shutdownTimedOut) {
+                    outgoingDropped.incrementAndGet();
+                    if (!stopping) {
+                        state = "INVALID_WEBHOOK";
+                    }
+                    warnRateLimited("invalid-webhook-url",
+                            "Discord webhook destination is invalid; message dropped without logging destination.");
+                }
+            }
+            return false;
+>>>>>>> origin/main
         }
 
         RequestBody body = RequestBody.create(item.payloadJson(), JSON_MEDIA_TYPE);
@@ -251,6 +631,7 @@ public final class WebhookService {
                 .post(body)
                 .build();
 
+<<<<<<< HEAD
         Call call = null;
         try {
             call = callFactory.newCall(request);
@@ -282,16 +663,65 @@ public final class WebhookService {
 
                 if (code == 429) {
                     long retryAfterMs = parseRetryAfterMs(response, responseBody);
+=======
+        Call call = callFactory.newCall(request);
+        activeCall.set(call);
+        if (shutdownTimedOut) {
+            call.cancel();
+            synchronized (accountingLock) {
+                if (inFlightItem == item) {
+                    inFlightItem = null;
+                }
+            }
+            activeCall.compareAndSet(call, null);
+            return false;
+        }
+
+        try (Response response = call.execute()) {
+            int code = response.code();
+            if (code >= 200 && code < 300) {
+                synchronized (accountingLock) {
+                    inFlightItem = null;
+                    if (shutdownTimedOut) {
+                        return false;
+                    }
+                    if (!stopping) {
+                        state = "READY";
+                    }
+                }
+                return true;
+            }
+
+            String responseBody = "";
+            if (response.body() != null) {
+                try {
+                    responseBody = response.body().string();
+                } catch (IOException ignored) {
+                }
+            }
+
+            if (code == 429) {
+                long retryAfterMs = parseRetryAfterMs(response, responseBody);
+                synchronized (accountingLock) {
+                    inFlightItem = null;
+                    if (shutdownTimedOut) {
+                        return false;
+                    }
+>>>>>>> origin/main
                     rateLimitDeadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(retryAfterMs);
                     if (item.attemptCount() < MAX_RETRIES) {
                         pendingRetry = new RetryItem(item.payloadJson(), item.attemptCount() + 1);
                     } else {
                         outgoingDropped.incrementAndGet();
+<<<<<<< HEAD
                         pendingRetry = null;
+=======
+>>>>>>> origin/main
                         warnRateLimited("webhook-rate-limited",
                                 "Discord webhook rate limit exceeded max retries; message dropped (retryAfterMs="
                                         + retryAfterMs + ").");
                     }
+<<<<<<< HEAD
                     return;
                 }
 
@@ -338,6 +768,86 @@ public final class WebhookService {
         } finally {
             if (call != null) {
                 activeCall.compareAndSet(call, null);
+=======
+                }
+                return true;
+            }
+
+            if (code == 400) {
+                synchronized (accountingLock) {
+                    inFlightItem = null;
+                    if (!shutdownTimedOut) {
+                        outgoingDropped.incrementAndGet();
+                        warnRateLimited("webhook-bad-request",
+                                "Discord rejected webhook payload (HTTP 400 Bad Request); message dropped.");
+                    }
+                }
+                return true;
+            }
+
+            if (code == 401 || code == 404) {
+                synchronized (accountingLock) {
+                    inFlightItem = null;
+                    if (!shutdownTimedOut) {
+                        outgoingDropped.incrementAndGet();
+                        if (!stopping) {
+                            state = "INVALID_WEBHOOK";
+                        }
+                        warnRateLimited("webhook-unauthorized",
+                                "Discord webhook destination returned HTTP " + code
+                                        + "; verify webhook URL exists and is active. No token was logged.");
+                    }
+                }
+                return false;
+            }
+
+            if (code >= 500) {
+                synchronized (accountingLock) {
+                    inFlightItem = null;
+                    if (!shutdownTimedOut) {
+                        handleTemporaryFailure(item, "Discord webhook server error (HTTP " + code + ")");
+                    }
+                }
+                return true;
+            }
+
+            synchronized (accountingLock) {
+                inFlightItem = null;
+                if (!shutdownTimedOut) {
+                    outgoingDropped.incrementAndGet();
+                    warnRateLimited("webhook-error", "Discord webhook request failed with unexpected HTTP " + code + ".");
+                }
+            }
+            return true;
+        } catch (IOException exception) {
+            synchronized (accountingLock) {
+                inFlightItem = null;
+                if (!shutdownTimedOut) {
+                    handleTemporaryFailure(item, "Network error during Discord webhook request ("
+                            + DiscordDiagnosticFormatter.simpleTypeName(exception) + ")");
+                }
+            }
+            return true;
+        } catch (RuntimeException exception) {
+            synchronized (accountingLock) {
+                inFlightItem = null;
+                if (!shutdownTimedOut) {
+                    outgoingDropped.incrementAndGet();
+                    warnRateLimited("webhook-exception", "Unexpected error dispatching Discord webhook ("
+                            + DiscordDiagnosticFormatter.simpleTypeName(exception) + ").");
+                }
+            }
+            return true;
+        } finally {
+            activeCall.compareAndSet(call, null);
+            synchronized (accountingLock) {
+                if (inFlightItem == item) {
+                    inFlightItem = null;
+                    if (!shutdownTimedOut) {
+                        outgoingDropped.incrementAndGet();
+                    }
+                }
+>>>>>>> origin/main
             }
         }
     }
@@ -348,12 +858,20 @@ public final class WebhookService {
             rateLimitDeadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(backoffMs);
             pendingRetry = new RetryItem(item.payloadJson(), item.attemptCount() + 1);
             warnRateLimited("webhook-temp-failure",
+<<<<<<< HEAD
                     reason + "; retrying in " + backoffMs + "ms (attempt " + item.attemptCount() + "/" + MAX_RETRIES + ").");
+=======
+                    DiscordDiagnosticFormatter.formatRetry(reason, backoffMs, item.attemptCount(), MAX_RETRIES));
+>>>>>>> origin/main
         } else {
             outgoingDropped.incrementAndGet();
             pendingRetry = null;
             warnRateLimited("webhook-max-retries",
+<<<<<<< HEAD
                     reason + "; exceeded " + MAX_RETRIES + " attempts, message dropped.");
+=======
+                    DiscordDiagnosticFormatter.formatMaxRetriesExceeded(reason, MAX_RETRIES));
+>>>>>>> origin/main
         }
     }
 
@@ -390,17 +908,44 @@ public final class WebhookService {
             String serverName,
             ConfigManager.EmbedFooterSettings footerSettings) {
         DataObject root = DataObject.empty();
+<<<<<<< HEAD
+=======
+        root.put("allowed_mentions", DataObject.empty().put("parse", DataArray.empty()));
+>>>>>>> origin/main
 
         if (content != null && !content.isBlank()) {
             root.put("content", content);
         }
         if (username != null && !username.isBlank()) {
+<<<<<<< HEAD
             String resolvedUsername = serverName != null && !serverName.isBlank()
                     ? username.replace("{server}", serverName) : username;
             root.put("username", resolvedUsername);
         }
         if (avatarUrl != null && !avatarUrl.isBlank()) {
             root.put("avatar_url", avatarUrl);
+=======
+            String resolvedUsername = username;
+            if (serverName != null && !serverName.isBlank()) {
+                resolvedUsername = resolvedUsername.replace("{server}", serverName);
+            }
+            resolvedUsername = resolvedUsername
+                    .replace("{prefix}", "")
+                    .replace("{suffix}", "")
+                    .trim();
+            if (resolvedUsername.contains("{player}")) {
+                resolvedUsername = resolvedUsername.replace("{player}", serverName != null && !serverName.isBlank() ? serverName : "Minecraft").trim();
+            }
+            root.put("username", sanitizeWebhookUsername(resolvedUsername));
+        }
+        String safeAvatar = sanitizeAvatarUrl(avatarUrl);
+        if (!safeAvatar.isEmpty()) {
+            if (safeAvatar.contains("{player}") || safeAvatar.contains("{uuid}")) {
+                safeAvatar = "";
+            } else {
+                root.put("avatar_url", safeAvatar);
+            }
+>>>>>>> origin/main
         }
 
         if (embeds != null && !embeds.isEmpty()) {
@@ -424,11 +969,15 @@ public final class WebhookService {
                 }
 
                 if (embed.getFooter() != null && embed.getFooter().getText() != null) {
+<<<<<<< HEAD
                     DataObject footerNode = DataObject.empty();
+=======
+>>>>>>> origin/main
                     String footerText = embed.getFooter().getText();
                     if (serverName != null && !serverName.isBlank()) {
                         footerText = footerText.replace("{server}", serverName);
                     }
+<<<<<<< HEAD
                     footerNode.put("text", footerText);
 
                     String icon = embed.getFooter().getIconUrl();
@@ -441,15 +990,42 @@ public final class WebhookService {
                     embedNode.put("footer", footerNode);
                 } else if (footerSettings != null && !footerSettings.text().isBlank()) {
                     DataObject footerNode = DataObject.empty();
+=======
+                    if (!DiscordEmbedFactory.isDefaultFooter(footerText)) {
+                        DataObject footerNode = DataObject.empty();
+                        footerNode.put("text", footerText);
+
+                        String icon = embed.getFooter().getIconUrl();
+                        if ((icon == null || icon.isBlank()) && footerSettings != null) {
+                            icon = footerSettings.iconUrl();
+                        }
+                        if (icon != null && !icon.isBlank()) {
+                            footerNode.put("icon_url", icon);
+                        }
+                        embedNode.put("footer", footerNode);
+                    }
+                } else if (footerSettings != null && !footerSettings.text().isBlank()) {
+>>>>>>> origin/main
                     String footerText = footerSettings.text();
                     if (serverName != null && !serverName.isBlank()) {
                         footerText = footerText.replace("{server}", serverName);
                     }
+<<<<<<< HEAD
                     footerNode.put("text", footerText);
                     if (!footerSettings.iconUrl().isBlank()) {
                         footerNode.put("icon_url", footerSettings.iconUrl());
                     }
                     embedNode.put("footer", footerNode);
+=======
+                    if (!DiscordEmbedFactory.isDefaultFooter(footerText)) {
+                        DataObject footerNode = DataObject.empty();
+                        footerNode.put("text", footerText);
+                        if (!footerSettings.iconUrl().isBlank()) {
+                            footerNode.put("icon_url", footerSettings.iconUrl());
+                        }
+                        embedNode.put("footer", footerNode);
+                    }
+>>>>>>> origin/main
                 }
 
                 if (!embed.getFields().isEmpty()) {
@@ -525,7 +1101,15 @@ public final class WebhookService {
     }
 
     public void markConfigurationInvalid() {
+<<<<<<< HEAD
         this.state = "INVALID_WEBHOOK";
+=======
+        synchronized (enqueueLock) {
+            if (!stopping) {
+                this.state = "INVALID_WEBHOOK";
+            }
+        }
+>>>>>>> origin/main
     }
 
     public String getState() {

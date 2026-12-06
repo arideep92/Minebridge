@@ -17,6 +17,12 @@ import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+<<<<<<< HEAD
+=======
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+>>>>>>> origin/main
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -557,4 +563,456 @@ class LifecycleManagerTest {
             assertFalse(log.contains(BOT_TOKEN), "Bot token found in log message: " + log);
         }
     }
+<<<<<<< HEAD
+=======
+
+    private static ConfigManager.Settings createServerEventsSettings(
+            IntegrationMode mode,
+            IntegrationMode hybridDelivery,
+            String webhookUrl,
+            boolean startEnabled,
+            boolean stopEnabled) {
+        ConfigManager.DiscordEventsSettings discordEvents = new ConfigManager.DiscordEventsSettings(
+                true, true, "",
+                true, "", true, true, true,
+                false, "", Map.of(), false,
+                false, "", false, false, false,
+                true, CHANNEL_ID, startEnabled, stopEnabled);
+        return new ConfigManager.Settings(
+                mode,
+                BOT_TOKEN,
+                CHANNEL_ID,
+                true,
+                true,
+                Map.of(),
+                true,
+                true,
+                new ConfigManager.DeathSettings(false, false, false, false, false, "", "", "", 0, Map.of(), Map.of()),
+                new ConfigManager.AchievementSettings(false, false, false, false, "", "", "", "", "", "", "", 0, Map.of()),
+                discordEvents,
+                new ConfigManager.WebhookSettings(webhookUrl, "{player}", ""),
+                "TestServer",
+                new ConfigManager.EmbedFooterSettings("", ""),
+                true,
+                ConfigManager.defaultCrossWorldSettings(),
+                new ConfigManager.HybridSettings(hybridDelivery),
+                ConfigManager.defaultChatFormattingSettings());
+    }
+
+    private static net.dv8tion.jda.api.JDA createServerEventMockJda(
+            net.dv8tion.jda.api.JDA.Status status,
+            List<net.dv8tion.jda.api.utils.messages.MessageCreateData> capturedMessages,
+            ExecutorService asyncQueueExecutor,
+            AtomicBoolean jdaShutdown,
+            List<Boolean> shutdownStateAtDelivery) {
+        return (net.dv8tion.jda.api.JDA) java.lang.reflect.Proxy.newProxyInstance(
+                net.dv8tion.jda.api.JDA.class.getClassLoader(),
+                new Class<?>[]{net.dv8tion.jda.api.JDA.class},
+                (proxy, method, args) -> {
+                    String name = method.getName();
+                    if ("getStatus".equals(name)) {
+                        return status;
+                    }
+                    if ("shutdownNow".equals(name) || "shutdown".equals(name)) {
+                        if (jdaShutdown != null) {
+                            jdaShutdown.set(true);
+                        }
+                        return null;
+                    }
+                    if ("getTextChannelById".equals(name)) {
+                        return java.lang.reflect.Proxy.newProxyInstance(
+                                net.dv8tion.jda.api.entities.channel.concrete.TextChannel.class.getClassLoader(),
+                                new Class<?>[]{net.dv8tion.jda.api.entities.channel.concrete.TextChannel.class},
+                                (cProxy, cMethod, cArgs) -> {
+                                    if ("sendMessage".equals(cMethod.getName())
+                                            && cArgs != null && cArgs.length > 0
+                                            && cArgs[0] instanceof net.dv8tion.jda.api.utils.messages.MessageCreateData data) {
+                                        return java.lang.reflect.Proxy.newProxyInstance(
+                                                net.dv8tion.jda.api.requests.restaction.MessageCreateAction.class.getClassLoader(),
+                                                new Class<?>[]{net.dv8tion.jda.api.requests.restaction.MessageCreateAction.class},
+                                                (mProxy, mMethod, mArgs) -> {
+                                                    if ("queue".equals(mMethod.getName())
+                                                            && mArgs != null && mArgs.length >= 1
+                                                            && mArgs[0] instanceof java.util.function.Consumer<?> rawConsumer) {
+                                                        @SuppressWarnings("unchecked")
+                                                        java.util.function.Consumer<Object> success =
+                                                                (java.util.function.Consumer<Object>) rawConsumer;
+                                                        Runnable deliver = () -> {
+                                                            if (shutdownStateAtDelivery != null && jdaShutdown != null) {
+                                                                shutdownStateAtDelivery.add(jdaShutdown.get());
+                                                            }
+                                                            capturedMessages.add(data);
+                                                            success.accept(null);
+                                                        };
+                                                        if (asyncQueueExecutor != null) {
+                                                            asyncQueueExecutor.execute(deliver);
+                                                        } else {
+                                                            deliver.run();
+                                                        }
+                                                        return null;
+                                                    }
+                                                    return mProxy;
+                                                });
+                                    }
+                                    return null;
+                                });
+                    }
+                    return null;
+                });
+    }
+
+    @Test
+    void botAndHybridBotStartupWithSynchronousExecutorSendServerStartNotification() {
+        for (IntegrationMode mode : List.of(IntegrationMode.BOT, IntegrationMode.HYBRID)) {
+            ConfigManager config = new ConfigManager(null);
+            ConfigManager.Settings settings = createServerEventsSettings(
+                    mode, IntegrationMode.BOT,
+                    "https://discord.com/api/webhooks/123456789012345678/mock-token",
+                    true, false);
+            ConfigManager.Candidate candidate = new ConfigManager.Candidate(settings, List.of());
+            config.commit(candidate);
+
+            List<net.dv8tion.jda.api.utils.messages.MessageCreateData> sent = new ArrayList<>();
+            net.dv8tion.jda.api.JDA mockJda = createServerEventMockJda(
+                    net.dv8tion.jda.api.JDA.Status.CONNECTED, sent, null, null, null);
+
+            LifecycleManager manager = new LifecycleManager(
+                    config,
+                    () -> candidate,
+                    new LuckPermsHook(() -> false, uuid -> ""),
+                    cfg -> new DiscordService(null, cfg, ignored -> mockJda, msg -> {}, msg -> {}),
+                    cfg -> new WebhookService(cfg, noopCallFactory(), msg -> {}, msg -> {}),
+                    Runnable::run,
+                    () -> {},
+                    () -> {},
+                    msg -> {},
+                    msg -> {},
+                    () -> 100L);
+
+            manager.start();
+
+            assertEquals(1, sent.size(), "Server online notification must not be dropped in " + mode + " mode");
+            assertEquals("Server is online", sent.get(0).getEmbeds().get(0).getDescription());
+            manager.shutdown();
+        }
+    }
+
+    @Test
+    void shutdownDeliversServerStopInWebhookAndBotModesWithoutDuplicates() {
+        // 1. WEBHOOK shutdown drains serverStopped embed over HTTP
+        List<String> executedWebhookBodies = new ArrayList<>();
+        Call.Factory captureFactory = request -> new Call() {
+            @Override public Request request() { return request; }
+            @Override public Response execute() throws java.io.IOException {
+                okio.Buffer buffer = new okio.Buffer();
+                if (request.body() != null) {
+                    request.body().writeTo(buffer);
+                }
+                executedWebhookBodies.add(buffer.readUtf8());
+                return new Response.Builder()
+                        .request(request)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(204)
+                        .message("No Content")
+                        .body(ResponseBody.create("", MediaType.get("application/json")))
+                        .build();
+            }
+            @Override public void enqueue(Callback responseCallback) {}
+            @Override public void cancel() {}
+            @Override public boolean isExecuted() { return true; }
+            @Override public boolean isCanceled() { return false; }
+            @Override public Timeout timeout() { return Timeout.NONE; }
+            @Override public Call clone() { return this; }
+        };
+
+        ConfigManager webhookConfig = new ConfigManager(null);
+        ConfigManager.Candidate webhookCandidate = new ConfigManager.Candidate(
+                createServerEventsSettings(
+                        IntegrationMode.WEBHOOK,
+                        IntegrationMode.WEBHOOK,
+                        "https://discord.com/api/webhooks/123456789012345678/mock-token",
+                        true, true),
+                List.of());
+        webhookConfig.commit(webhookCandidate);
+        LifecycleManager webhookManager = new LifecycleManager(
+                webhookConfig,
+                () -> webhookCandidate,
+                new LuckPermsHook(() -> false, uuid -> ""),
+                cfg -> new DiscordService(null, cfg, null, msg -> {}, msg -> {}),
+                cfg -> new WebhookService(cfg, captureFactory, msg -> {}, msg -> {}),
+                Runnable::run,
+                () -> {},
+                () -> {},
+                msg -> {},
+                msg -> {},
+                () -> 100L);
+        webhookManager.start();
+        webhookManager.shutdown();
+        webhookManager.shutdown();
+
+        assertEquals(2, executedWebhookBodies.size(),
+                "Expected 1 Server online + 1 Server offline HTTP payload");
+        assertTrue(executedWebhookBodies.get(1).contains("Server is offline"));
+
+        // 2. BOT shutdown completes async serverStopped embed BEFORE jda.shutdownNow()
+        ExecutorService botExecutor = Executors.newSingleThreadExecutor();
+        try {
+            ConfigManager botConfig = new ConfigManager(null);
+            ConfigManager.Candidate botCandidate = new ConfigManager.Candidate(
+                    createServerEventsSettings(IntegrationMode.BOT, IntegrationMode.BOT, "", false, true),
+                    List.of());
+            botConfig.commit(botCandidate);
+
+            List<net.dv8tion.jda.api.utils.messages.MessageCreateData> botMessages = new ArrayList<>();
+            AtomicBoolean jdaShutdown = new AtomicBoolean(false);
+            List<Boolean> shutdownDuringSend = new ArrayList<>();
+            net.dv8tion.jda.api.JDA mockJda = createServerEventMockJda(
+                    net.dv8tion.jda.api.JDA.Status.CONNECTED,
+                    botMessages,
+                    botExecutor,
+                    jdaShutdown,
+                    shutdownDuringSend);
+
+            LifecycleManager botManager = new LifecycleManager(
+                    botConfig,
+                    () -> botCandidate,
+                    new LuckPermsHook(() -> false, uuid -> ""),
+                    cfg -> new DiscordService(null, cfg, ignored -> mockJda, msg -> {}, msg -> {}),
+                    cfg -> new WebhookService(cfg, noopCallFactory(), msg -> {}, msg -> {}),
+                    Runnable::run,
+                    () -> {},
+                    () -> {},
+                    msg -> {},
+                    msg -> {},
+                    () -> 100L);
+            botManager.start();
+            botManager.shutdown();
+            botManager.shutdown();
+
+            assertTrue(jdaShutdown.get());
+            assertEquals(1, botMessages.size(), "BOT shutdown must deliver Server is offline embed once");
+            assertEquals("Server is offline", botMessages.get(0).getEmbeds().get(0).getDescription());
+            assertEquals(List.of(false), shutdownDuringSend,
+                    "Server is offline embed must complete before jda.shutdownNow() runs");
+        } finally {
+            botExecutor.shutdownNow();
+        }
+    }
+
+    @Test
+    void botShutdownWhenDisconnectedDoesNotBlockMainThread() {
+        ConfigManager botConfig = new ConfigManager(null);
+        ConfigManager.Candidate botCandidate = new ConfigManager.Candidate(
+                createServerEventsSettings(IntegrationMode.BOT, IntegrationMode.BOT, "", false, true),
+                List.of());
+        botConfig.commit(botCandidate);
+
+        List<net.dv8tion.jda.api.utils.messages.MessageCreateData> botMessages = new ArrayList<>();
+        net.dv8tion.jda.api.JDA connectingJda = createServerEventMockJda(
+                net.dv8tion.jda.api.JDA.Status.CONNECTING_TO_WEBSOCKET, botMessages, null, null, null);
+
+        LifecycleManager botManager = new LifecycleManager(
+                botConfig,
+                () -> botCandidate,
+                new LuckPermsHook(() -> false, uuid -> ""),
+                cfg -> new DiscordService(null, cfg, ignored -> connectingJda, msg -> {}, msg -> {}),
+                cfg -> new WebhookService(cfg, noopCallFactory(), msg -> {}, msg -> {}),
+                Runnable::run,
+                () -> {},
+                () -> {},
+                msg -> {},
+                msg -> {},
+                () -> 100L);
+
+        botManager.start();
+        long startNanos = System.nanoTime();
+        botManager.shutdown();
+        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+
+        assertTrue(elapsedMs < 200L, "Disconnected BOT shutdown must not block: " + elapsedMs + "ms");
+        assertTrue(botMessages.isEmpty());
+    }
+
+    @Test
+    void hybridWebhookStartupDeliversServerStartViaWebhookAndReloadNeverDuplicates() {
+        List<String> executedWebhookBodies = new ArrayList<>();
+        Call.Factory captureFactory = request -> new Call() {
+            @Override public Request request() { return request; }
+            @Override public Response execute() throws java.io.IOException {
+                okio.Buffer buffer = new okio.Buffer();
+                if (request.body() != null) {
+                    request.body().writeTo(buffer);
+                }
+                executedWebhookBodies.add(buffer.readUtf8());
+                return new Response.Builder()
+                        .request(request)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(204)
+                        .message("No Content")
+                        .body(ResponseBody.create("", MediaType.get("application/json")))
+                        .build();
+            }
+            @Override public void enqueue(Callback responseCallback) {}
+            @Override public void cancel() {}
+            @Override public boolean isExecuted() { return true; }
+            @Override public boolean isCanceled() { return false; }
+            @Override public Timeout timeout() { return Timeout.NONE; }
+            @Override public Call clone() { return this; }
+        };
+
+        ConfigManager config = new ConfigManager(null);
+        ConfigManager.Candidate candidate = new ConfigManager.Candidate(
+                createServerEventsSettings(
+                        IntegrationMode.HYBRID,
+                        IntegrationMode.WEBHOOK,
+                        "https://discord.com/api/webhooks/123456789012345678/mock-token",
+                        true, true),
+                List.of());
+        config.commit(candidate);
+
+        List<net.dv8tion.jda.api.utils.messages.MessageCreateData> botMessages = new ArrayList<>();
+        net.dv8tion.jda.api.JDA mockJda = createServerEventMockJda(
+                net.dv8tion.jda.api.JDA.Status.CONNECTED, botMessages, null, null, null);
+
+        LifecycleManager manager = new LifecycleManager(
+                config,
+                () -> candidate,
+                new LuckPermsHook(() -> false, uuid -> ""),
+                cfg -> new DiscordService(null, cfg, ignored -> mockJda, msg -> {}, msg -> {}),
+                cfg -> new WebhookService(cfg, captureFactory, msg -> {}, msg -> {}),
+                Runnable::run,
+                () -> {},
+                () -> {},
+                msg -> {},
+                msg -> {},
+                () -> 100L);
+
+        manager.start();
+        AtomicReference<ReloadResult> reloadRes = new AtomicReference<>();
+        manager.reload(reloadRes::set);
+        assertTrue(reloadRes.get().successful());
+
+        manager.shutdown();
+
+        assertEquals(2, executedWebhookBodies.size(),
+                "HYBRID WEBHOOK delivery must send exactly 1 online on start + 1 offline on shutdown");
+        assertTrue(executedWebhookBodies.get(0).contains("Server is online"));
+        assertTrue(executedWebhookBodies.get(1).contains("Server is offline"));
+        assertTrue(botMessages.isEmpty(), "BOT channel must not receive duplicate server events when HYBRID delivers via WEBHOOK");
+    }
+
+    @Test
+    void botToWebhookReloadPreservesShutdownNotificationTargetAndOrder() {
+        List<String> executedWebhookBodies = new ArrayList<>();
+        Call.Factory captureFactory = request -> new Call() {
+            @Override public Request request() { return request; }
+            @Override public Response execute() throws java.io.IOException {
+                okio.Buffer buffer = new okio.Buffer();
+                if (request.body() != null) {
+                    request.body().writeTo(buffer);
+                }
+                executedWebhookBodies.add(buffer.readUtf8());
+                return new Response.Builder()
+                        .request(request)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(204)
+                        .message("No Content")
+                        .body(ResponseBody.create("", MediaType.get("application/json")))
+                        .build();
+            }
+            @Override public void enqueue(Callback responseCallback) {}
+            @Override public void cancel() {}
+            @Override public boolean isExecuted() { return true; }
+            @Override public boolean isCanceled() { return false; }
+            @Override public Timeout timeout() { return Timeout.NONE; }
+            @Override public Call clone() { return this; }
+        };
+
+        ConfigManager.Candidate botStartCandidate = new ConfigManager.Candidate(
+                createServerEventsSettings(IntegrationMode.BOT, IntegrationMode.BOT, "", true, true),
+                List.of());
+        ConfigManager.Candidate webhookReloadCandidate = new ConfigManager.Candidate(
+                createServerEventsSettings(
+                        IntegrationMode.WEBHOOK,
+                        IntegrationMode.WEBHOOK,
+                        "https://discord.com/api/webhooks/123456789012345678/mock-token",
+                        true, true),
+                List.of());
+
+        AtomicReference<ConfigManager.Candidate> candidateRef = new AtomicReference<>(botStartCandidate);
+        ConfigManager config = new ConfigManager(null);
+        config.commit(botStartCandidate);
+
+        List<net.dv8tion.jda.api.utils.messages.MessageCreateData> botMessages = new ArrayList<>();
+        net.dv8tion.jda.api.JDA mockJda = createServerEventMockJda(
+                net.dv8tion.jda.api.JDA.Status.CONNECTED, botMessages, null, null, null);
+
+        LifecycleManager manager = new LifecycleManager(
+                config,
+                candidateRef::get,
+                new LuckPermsHook(() -> false, uuid -> ""),
+                cfg -> new DiscordService(null, cfg, ignored -> mockJda, msg -> {}, msg -> {}),
+                cfg -> new WebhookService(cfg, captureFactory, msg -> {}, msg -> {}),
+                Runnable::run,
+                () -> {},
+                () -> {},
+                msg -> {},
+                msg -> {},
+                () -> 100L);
+
+        manager.start();
+        assertEquals(1, botMessages.size());
+        assertEquals("Server is online", botMessages.get(0).getEmbeds().get(0).getDescription());
+
+        // Reload BOT -> WEBHOOK, then shutdown
+        candidateRef.set(webhookReloadCandidate);
+        AtomicReference<ReloadResult> reloadRes = new AtomicReference<>();
+        manager.reload(reloadRes::set);
+        assertTrue(reloadRes.get().successful());
+
+        manager.shutdown();
+
+        assertEquals(1, botMessages.size(), "BOT must not send duplicate online/offline after reload to WEBHOOK");
+        assertEquals(1, executedWebhookBodies.size(), "Post-reload WEBHOOK must deliver Server is offline");
+        assertTrue(executedWebhookBodies.get(0).contains("Server is offline"));
+    }
+
+    @Test
+    void shutdownDuringPartialBotStartupSuppressesLateServerStartNotification() {
+        ConfigManager config = new ConfigManager(null);
+        ConfigManager.Candidate candidate = new ConfigManager.Candidate(
+                createServerEventsSettings(IntegrationMode.BOT, IntegrationMode.BOT, "", true, true),
+                List.of());
+        config.commit(candidate);
+
+        List<net.dv8tion.jda.api.utils.messages.MessageCreateData> botMessages = new ArrayList<>();
+        net.dv8tion.jda.api.JDA mockJda = createServerEventMockJda(
+                net.dv8tion.jda.api.JDA.Status.CONNECTED, botMessages, null, null, null);
+        List<Runnable> deferredAsyncTasks = new ArrayList<>();
+
+        LifecycleManager manager = new LifecycleManager(
+                config,
+                () -> candidate,
+                new LuckPermsHook(() -> false, uuid -> ""),
+                cfg -> new DiscordService(null, cfg, ignored -> mockJda, msg -> {}, msg -> {}),
+                cfg -> new WebhookService(cfg, noopCallFactory(), msg -> {}, msg -> {}),
+                deferredAsyncTasks::add,
+                () -> {},
+                () -> {},
+                msg -> {},
+                msg -> {},
+                () -> 100L);
+
+        manager.start();
+        assertEquals(1, deferredAsyncTasks.size());
+
+        // Shutdown arrives before async Discord startup executes
+        manager.shutdown();
+        assertTrue(manager.isStopping());
+
+        // Execute deferred startup task now; no late Server is online notification may fire
+        deferredAsyncTasks.get(0).run();
+        assertTrue(botMessages.isEmpty(), "Partial startup interrupted by shutdown must not emit Server is online");
+    }
+>>>>>>> origin/main
 }

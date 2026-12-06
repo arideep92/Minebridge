@@ -37,9 +37,9 @@ public final class MineBridgeCommand implements CommandExecutor, TabCompleter {
         String subcommand = args.length == 0
                 ? "help" : args[0].toLowerCase(Locale.ROOT);
         boolean canAdminister = sender.hasPermission("minebridge.admin");
-        ConfigManager.Settings settings = config.currentSettings();
-        boolean serverStatusEnabled = settings.serverStatusEnabled();
-        boolean playerListEnabled = settings.playerListEnabled();
+        ConfigManager.Settings settings = config != null ? config.currentSettings() : null;
+        boolean serverStatusEnabled = settings != null && settings.serverStatusEnabled();
+        boolean playerListEnabled = settings != null && settings.playerListEnabled();
         if (!MineBridgeCommandPolicy.canExecute(
                 subcommand, canAdminister, serverStatusEnabled, playerListEnabled)) {
             if ("server".equals(subcommand) && !serverStatusEnabled) {
@@ -97,11 +97,16 @@ public final class MineBridgeCommand implements CommandExecutor, TabCompleter {
                 sender.sendMessage("§cUsage: /minebridge server");
                 return true;
             }
+            if (plugin == null || plugin.getServer() == null) {
+                sender.sendMessage("§cServer information is currently unavailable.");
+                return true;
+            }
             int online = plugin.getServer().getOnlinePlayers().size();
             int max = plugin.getServer().getMaxPlayers();
-            String template = config.color(settings.messages().getOrDefault(
+            String rawTemplate = settings.messages().getOrDefault(
                     "messages.server-status",
-                    "&7Server &8| &a{online}&7/&f{max} players online"));
+                    "&7Server &8| &a{online}&7/&f{max} players online");
+            String template = config != null ? config.color(rawTemplate) : rawTemplate;
             sender.sendMessage(ServerInfoFormatter.formatServerStatus(
                     template, online, max));
             return true;
@@ -112,14 +117,19 @@ public final class MineBridgeCommand implements CommandExecutor, TabCompleter {
                 sender.sendMessage("§cUsage: /minebridge players");
                 return true;
             }
+            if (plugin == null || plugin.getServer() == null) {
+                sender.sendMessage("§cPlayer list information is currently unavailable.");
+                return true;
+            }
             List<String> names = plugin.getServer().getOnlinePlayers().stream()
                     .map(Player::getName)
                     .collect(Collectors.toList());
             int online = names.size();
             int max = plugin.getServer().getMaxPlayers();
-            String template = config.color(settings.messages().getOrDefault(
+            String rawTemplate = settings.messages().getOrDefault(
                     "messages.player-list",
-                    "&7Online players (&f{online}&7/&f{max}&7): {players}"));
+                    "&7Online players (&f{online}&7/&f{max}&7): {players}");
+            String template = config != null ? config.color(rawTemplate) : rawTemplate;
             sender.sendMessage(ServerInfoFormatter.formatPlayerList(
                     template, online, max, names));
             return true;
@@ -130,9 +140,22 @@ public final class MineBridgeCommand implements CommandExecutor, TabCompleter {
                 sender.sendMessage("§cUsage: /minebridge reload");
                 return true;
             }
+<<<<<<< HEAD
             sender.sendMessage("§eMineBridge reload requested; applying configuration...");
             plugin.reloadMineBridge((ReloadResult result) -> sender.sendMessage(
                     (result.successful() ? "§a" : "§c") + result.message()));
+=======
+            if (plugin == null) {
+                sender.sendMessage("§cMineBridge reload is unavailable.");
+                return true;
+            }
+            sender.sendMessage("§eMineBridge reload requested; applying configuration...");
+            plugin.reloadMineBridge((ReloadResult result) -> {
+                if (result != null) {
+                    sender.sendMessage((result.successful() ? "§a" : "§c") + result.message());
+                }
+            });
+>>>>>>> origin/main
             return true;
         }
 
@@ -144,11 +167,13 @@ public final class MineBridgeCommand implements CommandExecutor, TabCompleter {
     public List<String> onTabComplete(
             CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 1) {
-            ConfigManager.Settings settings = config.currentSettings();
+            ConfigManager.Settings settings = config != null ? config.currentSettings() : null;
+            boolean serverStatusEnabled = settings != null && settings.serverStatusEnabled();
+            boolean playerListEnabled = settings != null && settings.playerListEnabled();
             return MineBridgeCommandPolicy.visibleCommands(
                             sender.hasPermission("minebridge.admin"),
-                            settings.serverStatusEnabled(),
-                            settings.playerListEnabled()).stream()
+                            serverStatusEnabled,
+                            playerListEnabled).stream()
                     .filter(value -> value.startsWith(args[0].toLowerCase(Locale.ROOT)))
                     .toList();
         }

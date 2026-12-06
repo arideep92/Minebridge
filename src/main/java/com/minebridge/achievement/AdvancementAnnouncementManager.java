@@ -13,12 +13,15 @@ import org.bukkit.advancement.AdvancementDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerAdvancementDoneEvent;
 
+import java.util.function.Consumer;
+
 public final class AdvancementAnnouncementManager {
 
     private final MineBridgePlugin plugin;
     private final ConfigManager config;
     private final DiscordEventNotifier notifier;
     private final AdvancementAnnouncementDeduplicator deduplicator;
+    private final Consumer<String> minecraftBroadcaster;
 
     public AdvancementAnnouncementManager(
             MineBridgePlugin plugin, ConfigManager config, DiscordService discord) {
@@ -51,16 +54,35 @@ public final class AdvancementAnnouncementManager {
             ConfigManager config,
             DiscordEventNotifier notifier,
             AdvancementAnnouncementDeduplicator deduplicator) {
+        this(
+                plugin,
+                config,
+                notifier,
+                deduplicator,
+                message -> {
+                    if (plugin != null && plugin.getServer() != null) {
+                        plugin.getServer().broadcastMessage(message);
+                    }
+                });
+    }
+
+    AdvancementAnnouncementManager(
+            MineBridgePlugin plugin,
+            ConfigManager config,
+            DiscordEventNotifier notifier,
+            AdvancementAnnouncementDeduplicator deduplicator,
+            Consumer<String> minecraftBroadcaster) {
         this.plugin = plugin;
         this.config = config;
         this.notifier = notifier;
         this.deduplicator = deduplicator;
+        this.minecraftBroadcaster = minecraftBroadcaster;
     }
 
     public void handleAdvancement(PlayerAdvancementDoneEvent event) {
         ConfigManager.Settings currentSettings = config.currentSettings();
         AchievementSettings settings = currentSettings.achievements();
-        if (!settings.enabled()) {
+        if (!currentSettings.advancementsEnabled() || !settings.enabled()) {
             return;
         }
 
@@ -69,8 +91,10 @@ public final class AdvancementAnnouncementManager {
         if (display == null) {
             return;
         }
+        Player player = event.getPlayer();
         AdvancementContext context = AdvancementClassifier.createContext(
-                event.getPlayer().getName(),
+                player.getName(),
+                player.getUniqueId(),
                 advancement.getKey().toString(),
                 display.getTitle(),
                 display.getDescription(),
@@ -78,7 +102,6 @@ public final class AdvancementAnnouncementManager {
         if (!AdvancementAnnouncementPolicy.enabled(settings, context)) {
             return;
         }
-        Player player = event.getPlayer();
         if (deduplicator.alreadyAnnounced(
                 player.getUniqueId(), advancement.getKey().toString())) {
             return;
@@ -87,8 +110,9 @@ public final class AdvancementAnnouncementManager {
         String template = context.challenge()
                 ? settings.challengeMessageTemplate()
                 : settings.messageTemplate();
-        if (settings.minecraftEnabled()) {
-            plugin.getServer().broadcastMessage(
+        if (settings.minecraftEnabled() && minecraftBroadcaster != null) {
+            suppressNativePaperAdvancementMessage(event);
+            minecraftBroadcaster.accept(
                     AdvancementMessageFormatter.formatMinecraft(template, context));
         }
         if (settings.discordEnabled()) {
@@ -105,9 +129,14 @@ public final class AdvancementAnnouncementManager {
                                 ? settings.challengeEmbedDescription()
                                 : settings.embedDescription(),
                         context);
-                int color = context.challenge()
-                        ? DiscordEmbedFactory.CHALLENGE_COLOR
-                        : settings.embedColor();
+                int defaultCategoryColor = DiscordEmbedFactory.categoryColor(
+                        context.category(), context.challenge());
+                int configuredColor = settings.embedColor();
+                int color = (configuredColor != 0
+                        && configuredColor != 0x2196F3
+                        && configuredColor != DiscordEmbedFactory.ADVANCEMENT_COLOR)
+                        ? configuredColor
+                        : defaultCategoryColor;
                 var embed = DiscordEmbedFactory.advancement(
                         title,
                         description,
@@ -118,14 +147,28 @@ public final class AdvancementAnnouncementManager {
                         color,
                         notifier.footer(),
                         notifier.footerIconUrl(),
+<<<<<<< HEAD
                         java.time.Instant.now());
+=======
+                        null);
+>>>>>>> origin/main
                 String channelId = eventSettings.achievementsChannelId().isBlank()
                         ? settings.discordChannelId().isBlank()
                                 ? currentSettings.channelId()
                                 : settings.discordChannelId()
                         : eventSettings.achievementsChannelId();
-                notifier.send(channelId, embed);
+                notifier.send(channelId, embed, player.getUniqueId());
             }
+        }
+    }
+
+    private static void suppressNativePaperAdvancementMessage(PlayerAdvancementDoneEvent event) {
+        try {
+            Class<?> componentClass = Class.forName("net.kyori.adventure.text.Component");
+            var method = event.getClass().getMethod("message", componentClass);
+            method.invoke(event, new Object[] { null });
+        } catch (Throwable t) {
+            com.minebridge.hook.HookUtil.checkFatal(t);
         }
     }
 }
