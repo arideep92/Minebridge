@@ -35,6 +35,18 @@ public final class RelayMessageFormatter {
             String timestamp,
             String server,
             String prefix) {
+<<<<<<< HEAD
+        String effectiveServer = server != null && !server.isBlank()
+                ? server : "Minecraft Server";
+        String effectivePrefix = prefix != null ? prefix : "";
+
+        return replacePlaceholders(template, Map.of(
+                "player", escapeDiscordUserText(player),
+                "message", escapeDiscordUserText(message),
+                "timestamp", escapeDiscordUserText(timestamp),
+                "server", escapeDiscordUserText(effectiveServer),
+                "prefix", escapeDiscordPrefix(effectivePrefix)));
+=======
         return formatForDiscord(template, player, player, message, timestamp, server, prefix, "", "", "");
     }
 
@@ -100,6 +112,7 @@ public final class RelayMessageFormatter {
         placeholders.put("suffix", affixes.suffix());
 
         return replacePlaceholders(affixes.template(), placeholders);
+>>>>>>> origin/main
     }
 
     public static String formatForMinecraft(String template, String player, String message) {
@@ -126,6 +139,20 @@ public final class RelayMessageFormatter {
             String timestamp,
             String server,
             String prefix) {
+<<<<<<< HEAD
+        String effectiveServer = server != null && !server.isBlank()
+                ? server : "Minecraft Server";
+        String effectivePrefix = prefix != null ? prefix : "";
+
+        return replacePlaceholders(template, Map.of(
+                "player", sanitizeText(player),
+                "display_name", sanitizeText(displayName),
+                "username", sanitizeText(username),
+                "message", sanitizeText(message),
+                "timestamp", sanitizeText(timestamp),
+                "server", sanitizeText(effectiveServer),
+                "prefix", sanitizePrefix(effectivePrefix)));
+=======
         return formatForMinecraft(template, player, displayName, username, message, timestamp, server, prefix, "");
     }
 
@@ -187,6 +214,7 @@ public final class RelayMessageFormatter {
         placeholders.put("suffix", affixes.suffix());
 
         return replacePlaceholders(affixes.template(), placeholders);
+>>>>>>> origin/main
     }
 
     public static String sanitizePrefix(String input) {
@@ -194,12 +222,32 @@ public final class RelayMessageFormatter {
             return "";
         }
 
+<<<<<<< HEAD
+        String sanitized = MINECRAFT_FORMATTING.matcher(input).replaceAll("")
+=======
         String sanitized = AMPERSAND_FORMATTING.matcher(
                 MINECRAFT_FORMATTING.matcher(input).replaceAll("")).replaceAll("")
+>>>>>>> origin/main
                 .replace("§", "")
                 .replace('\r', ' ')
                 .replace('\n', ' ')
                 .replace('\t', ' ');
+<<<<<<< HEAD
+        StringBuilder safe = new StringBuilder(sanitized.length());
+        for (int index = 0; index < sanitized.length(); index++) {
+            char current = sanitized.charAt(index);
+            if (Character.isHighSurrogate(current)) {
+                if (index + 1 < sanitized.length()
+                        && Character.isLowSurrogate(sanitized.charAt(index + 1))) {
+                    safe.append(current).append(sanitized.charAt(++index));
+                }
+            } else if (!Character.isLowSurrogate(current)
+                    && !Character.isISOControl(current)) {
+                safe.append(current);
+            }
+        }
+        return safe.toString();
+=======
         return stripControlCharsAndLonelySurrogates(sanitized);
     }
 
@@ -257,6 +305,7 @@ public final class RelayMessageFormatter {
                 "world", effectiveWorld,
                 "world_alias", effectiveWorldAlias,
                 "uuid", effectiveUuid));
+>>>>>>> origin/main
     }
 
     public static String escapeDiscordPrefix(String input) {

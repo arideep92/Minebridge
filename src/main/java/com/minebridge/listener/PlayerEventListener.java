@@ -8,7 +8,10 @@ import com.minebridge.discord.DiscordService;
 import com.minebridge.discord.RelayMessageFormatter;
 import com.minebridge.discord.WebhookService;
 import com.minebridge.config.ConfigManager;
+<<<<<<< HEAD
+=======
 import com.minebridge.hook.ChatMetadataService;
+>>>>>>> origin/main
 import com.minebridge.update.UpdateChecker;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -19,6 +22,16 @@ public final class PlayerEventListener implements Listener {
     private final DiscordEventNotifier notifier;
     private final ConfigManager config;
     private final UpdateChecker updateChecker;
+<<<<<<< HEAD
+    private final DiscordEventDeduplicator deduplicator = new DiscordEventDeduplicator();
+
+    public PlayerEventListener(DiscordService discord, ConfigManager config) {
+        this(new DiscordEventNotifier(discord, config), config, null);
+    }
+
+    public PlayerEventListener(WebhookService webhook, ConfigManager config) {
+        this(new DiscordEventNotifier(webhook, config), config, null);
+=======
     private final ChatMetadataService chatMetadata;
     private final DiscordEventDeduplicator deduplicator = new DiscordEventDeduplicator();
 
@@ -28,19 +41,33 @@ public final class PlayerEventListener implements Listener {
 
     public PlayerEventListener(WebhookService webhook, ConfigManager config) {
         this(new DiscordEventNotifier(webhook, config), config, null, null);
+>>>>>>> origin/main
     }
 
     public PlayerEventListener(
             DiscordService discord, WebhookService webhook, ConfigManager config) {
+<<<<<<< HEAD
+        this(new DiscordEventNotifier(discord, webhook, config), config, null);
+    }
+
+    public PlayerEventListener(DiscordEventNotifier notifier, ConfigManager config) {
+        this(notifier, config, null);
+=======
         this(new DiscordEventNotifier(discord, webhook, config), config, null, null);
     }
 
     public PlayerEventListener(DiscordEventNotifier notifier, ConfigManager config) {
         this(notifier, config, null, null);
+>>>>>>> origin/main
     }
 
     public PlayerEventListener(
             DiscordEventNotifier notifier, ConfigManager config, UpdateChecker updateChecker) {
+<<<<<<< HEAD
+        this.notifier = notifier;
+        this.config = config;
+        this.updateChecker = updateChecker;
+=======
         this(notifier, config, updateChecker, null);
     }
 
@@ -53,12 +80,19 @@ public final class PlayerEventListener implements Listener {
         this.config = config;
         this.updateChecker = updateChecker;
         this.chatMetadata = chatMetadata;
+>>>>>>> origin/main
     }
 
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
         var player = event.getPlayer();
         if (updateChecker != null && updateChecker.hasCachedUpdate()) {
+<<<<<<< HEAD
+            updateChecker.notifyIfAdmin(player, updateChecker.getCachedResult());
+        }
+
+        ConfigManager.Settings current = config.currentSettings();
+=======
             if (config == null || (config.adminUpdateNotificationEnabled() && config.adminUpdateNotificationOnJoinEnabled())) {
                 updateChecker.notifyIfAdmin(player, updateChecker.getCachedResult());
             }
@@ -71,6 +105,7 @@ public final class PlayerEventListener implements Listener {
         if (current == null) {
             return;
         }
+>>>>>>> origin/main
         ConfigManager.DiscordEventsSettings settings = current.discordEvents();
         boolean firstJoin = PlayerEventClassifier.isFirstJoin(player.hasPlayedBefore());
         if (!current.eventsEnabled()
@@ -86,7 +121,19 @@ public final class PlayerEventListener implements Listener {
                 : config.message(
                         "messages.player-join",
                         "🟢 **{player}** joined the server.");
+<<<<<<< HEAD
+        String description = RelayMessageFormatter.formatForDiscord(
+                template,
+                player.getName(),
+                "",
+                java.time.Instant.now().toString(),
+                current.serverName(),
+                "");
+        var embed = DiscordEmbedFactory.playerJoined(
+                player.getName(), description, welcome, notifier.footer(), notifier.footerIconUrl());
+=======
         String description = formatPlayerMessage(player, template, current.serverName());
+>>>>>>> origin/main
         String channelId = settings.playerEventsChannelId().isBlank()
                 ? current.channelId() : settings.playerEventsChannelId();
         if (DiscordEventsPolicy.playerEmbedEnabled(settings)) {
@@ -149,10 +196,20 @@ public final class PlayerEventListener implements Listener {
                 nickname,
                 "",
                 java.time.Instant.now().toString(),
+<<<<<<< HEAD
+                current.serverName(),
+                "");
+        notifier.send(
+                settings.playerEventsChannelId().isBlank()
+                        ? current.channelId() : settings.playerEventsChannelId(),
+                DiscordEmbedFactory.playerLeft(
+                        player.getName(), description, notifier.footer(), notifier.footerIconUrl()));
+=======
                 serverName,
                 prefix,
                 suffix,
                 world,
                 worldAlias);
+>>>>>>> origin/main
     }
 }

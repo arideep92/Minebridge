@@ -179,8 +179,12 @@ class DiscordEventRoutingTest {
         DataArray joinEmbeds = joinJson.getArray("embeds");
         assertEquals(1, joinEmbeds.length());
         DataObject joinFirst = joinEmbeds.getObject(0);
+<<<<<<< HEAD
+        assertEquals("PLAYER JOINED", joinFirst.getString("title"));
+=======
         assertFalse(joinFirst.hasKey("title"));
         assertEquals("Steve joined the server", joinFirst.getObject("author").getString("name"));
+>>>>>>> origin/main
         assertEquals("Playing on SurvivalSMP", joinFirst.getObject("footer").getString("text"));
         assertEquals("https://example.com/icon.png", joinFirst.getObject("footer").getString("icon_url"));
 
@@ -194,15 +198,23 @@ class DiscordEventRoutingTest {
         assertEquals(2, recordingFactory.recordedBodies.size());
         DataObject leaveJson = DataObject.fromJson(recordingFactory.recordedBodies.get(1));
         DataObject leaveFirst = leaveJson.getArray("embeds").getObject(0);
+<<<<<<< HEAD
+        assertEquals("PLAYER LEFT", leaveFirst.getString("title"));
+=======
         assertFalse(leaveFirst.hasKey("title"));
         assertEquals("Steve left the server", leaveFirst.getObject("author").getString("name"));
+>>>>>>> origin/main
         assertEquals("Playing on SurvivalSMP", leaveFirst.getObject("footer").getString("text"));
 
         // 3. Player Death
         DeathContext deathContext = new DeathContext(
                 "Steve", "Skeleton", "shot by arrow", DeathCategory.MOB_KILL);
         MessageEmbed deathEmbed = DiscordEmbedFactory.death(
+<<<<<<< HEAD
+                "PLAYER DEATH", "Steve was shot by Skeleton.",
+=======
                 "DEATH", "Steve was shot by Skeleton.",
+>>>>>>> origin/main
                 deathContext, DiscordEmbedFactory.DEATH_COLOR,
                 notifier.footer(), notifier.footerIconUrl());
         notifier.send("channel-123", deathEmbed);
@@ -211,8 +223,12 @@ class DiscordEventRoutingTest {
         assertEquals(3, recordingFactory.recordedBodies.size());
         DataObject deathJson = DataObject.fromJson(recordingFactory.recordedBodies.get(2));
         DataObject deathFirst = deathJson.getArray("embeds").getObject(0);
+<<<<<<< HEAD
+        assertEquals("PLAYER DEATH", deathFirst.getString("title"));
+=======
         assertFalse(deathFirst.hasKey("title"));
         assertEquals("Steve", deathFirst.getObject("author").getString("name"));
+>>>>>>> origin/main
         assertEquals("Playing on SurvivalSMP", deathFirst.getObject("footer").getString("text"));
 
         // 4. Advancement
@@ -220,7 +236,11 @@ class DiscordEventRoutingTest {
                 "Steve", "Suit Up", "Protect yourself with a piece of iron armor",
                 AdvancementCategory.STORY, false);
         MessageEmbed advEmbed = DiscordEmbedFactory.advancement(
+<<<<<<< HEAD
+                advContext, "ADVANCEMENT UNLOCKED",
+=======
                 advContext, "ADVANCEMENT",
+>>>>>>> origin/main
                 "Steve has made the advancement Suit Up",
                 DiscordEmbedFactory.ADVANCEMENT_COLOR,
                 notifier.footer(), notifier.footerIconUrl());
@@ -230,8 +250,12 @@ class DiscordEventRoutingTest {
         assertEquals(4, recordingFactory.recordedBodies.size());
         DataObject advJson = DataObject.fromJson(recordingFactory.recordedBodies.get(3));
         DataObject advFirst = advJson.getArray("embeds").getObject(0);
+<<<<<<< HEAD
+        assertEquals("ADVANCEMENT UNLOCKED", advFirst.getString("title"));
+=======
         assertFalse(advFirst.hasKey("title"));
         assertEquals("Steve has made the advancement [Suit Up]", advFirst.getObject("author").getString("name"));
+>>>>>>> origin/main
         assertEquals("Playing on SurvivalSMP", advFirst.getObject("footer").getString("text"));
 
         // 5. Challenge
@@ -239,7 +263,11 @@ class DiscordEventRoutingTest {
                 "Steve", "How Did We Get Here?", "Have every effect applied at the same time",
                 AdvancementCategory.NETHER, true);
         MessageEmbed challengeEmbed = DiscordEmbedFactory.advancement(
+<<<<<<< HEAD
+                "CHALLENGE COMPLETED",
+=======
                 "CHALLENGE",
+>>>>>>> origin/main
                 "Steve completed How Did We Get Here!",
                 challengeContext.player(),
                 challengeContext.title(),
@@ -255,8 +283,12 @@ class DiscordEventRoutingTest {
         assertEquals(5, recordingFactory.recordedBodies.size());
         DataObject chalJson = DataObject.fromJson(recordingFactory.recordedBodies.get(4));
         DataObject chalFirst = chalJson.getArray("embeds").getObject(0);
+<<<<<<< HEAD
+        assertEquals("CHALLENGE COMPLETED", chalFirst.getString("title"));
+=======
         assertFalse(chalFirst.hasKey("title"));
         assertEquals("Steve has completed the challenge [How Did We Get Here?]", chalFirst.getObject("author").getString("name"));
+>>>>>>> origin/main
         assertEquals("Playing on SurvivalSMP", chalFirst.getObject("footer").getString("text"));
         assertEquals("https://example.com/icon.png", chalFirst.getObject("footer").getString("icon_url"));
     }
@@ -305,7 +337,11 @@ class DiscordEventRoutingTest {
 
         assertEquals(1, recordingFactory.recordedBodies.size());
         DataObject chatJson = DataObject.fromJson(recordingFactory.recordedBodies.get(0));
+<<<<<<< HEAD
+        assertEquals("**Alex**: Hello Webhook World!", chatJson.getString("content"));
+=======
         assertEquals("Alex » Hello Webhook World!", chatJson.getString("content"));
+>>>>>>> origin/main
         assertEquals("Alex [SMP]", chatJson.getString("username"));
         assertEquals("https://mc-heads.net/avatar/Alex/100", chatJson.getString("avatar_url"));
     }
@@ -361,8 +397,13 @@ class DiscordEventRoutingTest {
                 "",
                 "");
         DiscordEventNotifier notifier2 = new DiscordEventNotifier(null, null, configBlankFooter);
+<<<<<<< HEAD
+        // Falls back to discord-events default or legacy footer
+        assertTrue(notifier2.footer().contains("MineBridge"));
+=======
         // When footer is blank, no footer is emitted
         assertEquals("", notifier2.footer());
+>>>>>>> origin/main
         assertEquals("", notifier2.footerIconUrl());
     }
 }

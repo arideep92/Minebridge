@@ -120,7 +120,11 @@ class ConfigManagerWebhookTest {
     void rejectsInvalidIntegrationMode() {
         String yaml = """
                 discord:
+<<<<<<< HEAD
+                  mode: "HYBRID"
+=======
                   mode: "INVALID_UNKNOWN_MODE"
+>>>>>>> origin/main
                   bot-token: "%s"
                   channel-id: "%s"
                 """.formatted(VALID_TOKEN, VALID_CHANNEL);
@@ -129,7 +133,11 @@ class ConfigManagerWebhookTest {
 
         assertFalse(candidate.valid());
         assertTrue(candidate.errors().stream().anyMatch(
+<<<<<<< HEAD
+                err -> err.contains("discord.mode must be either BOT or WEBHOOK.")));
+=======
                 err -> err.contains("discord.mode must be either BOT, WEBHOOK, or HYBRID.")));
+>>>>>>> origin/main
     }
 
     @Test
@@ -264,6 +272,10 @@ class ConfigManagerWebhookTest {
         assertEquals(IntegrationMode.BOT, IntegrationMode.fromString("BOT"));
         assertEquals(IntegrationMode.WEBHOOK, IntegrationMode.fromString("webhook"));
         assertEquals(IntegrationMode.WEBHOOK, IntegrationMode.fromString("WEBHOOK"));
+<<<<<<< HEAD
+        assertNull(IntegrationMode.fromString("unknown", null));
+        assertEquals(IntegrationMode.BOT, IntegrationMode.fromString("unknown", IntegrationMode.BOT));
+=======
         assertEquals(IntegrationMode.HYBRID, IntegrationMode.fromString("hybrid"));
         assertEquals(IntegrationMode.HYBRID, IntegrationMode.fromString("HYBRID"));
         assertNull(IntegrationMode.fromString("unknown", null));
@@ -296,5 +308,6 @@ class ConfigManagerWebhookTest {
         assertTrue(formatting.minecraftToDiscord().allowItalic());
         assertFalse(formatting.discordToMinecraft().formatConversion());
         assertFalse(formatting.discordToMinecraft().showAttachments());
+>>>>>>> origin/main
     }
 }

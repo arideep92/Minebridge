@@ -4,8 +4,12 @@ import java.util.Locale;
 
 public enum IntegrationMode {
     BOT,
+<<<<<<< HEAD
+    WEBHOOK;
+=======
     WEBHOOK,
     HYBRID;
+>>>>>>> origin/main
 
     public static IntegrationMode fromString(String value) {
         return fromString(value, BOT);

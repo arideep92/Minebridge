@@ -202,6 +202,8 @@ class RelayMessageFormatterTest {
                 "");
         assertEquals("[SMP] {server}: test", maliciousPlayer);
     }
+<<<<<<< HEAD
+=======
 
     @Test
     void formatsSuffixNicknameAndWorldPlaceholdersInDiscord() {
@@ -320,4 +322,5 @@ class RelayMessageFormatterTest {
 
         assertEquals("[#general-chat] CustomNick: Hello §lworld§r from discord!", formatted);
     }
+>>>>>>> origin/main
 }

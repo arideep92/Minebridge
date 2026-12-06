@@ -147,7 +147,11 @@ public final class AdvancementAnnouncementManager {
                         color,
                         notifier.footer(),
                         notifier.footerIconUrl(),
+<<<<<<< HEAD
+                        java.time.Instant.now());
+=======
                         null);
+>>>>>>> origin/main
                 String channelId = eventSettings.achievementsChannelId().isBlank()
                         ? settings.discordChannelId().isBlank()
                                 ? currentSettings.channelId()

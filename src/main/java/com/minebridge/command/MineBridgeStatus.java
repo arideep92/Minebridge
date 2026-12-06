@@ -15,6 +15,9 @@ public record MineBridgeStatus(
         boolean chatRelayEnabled,
         boolean joinLeaveNotificationsEnabled,
         long outgoingDropped,
+<<<<<<< HEAD
+        boolean luckPermsAvailable) {
+=======
         boolean luckPermsAvailable,
         String webhookState,
         boolean webhookDestinationValid) {
@@ -44,6 +47,7 @@ public record MineBridgeStatus(
                 mode == IntegrationMode.WEBHOOK ? discordState : "NOT_CONFIGURED",
                 mode == IntegrationMode.WEBHOOK && channelAvailable);
     }
+>>>>>>> origin/main
 
     public MineBridgeStatus(
             String discordState,
@@ -96,6 +100,8 @@ public record MineBridgeStatus(
             lines.add("§7Webhook status: " + colorForWebhook(discordState) + discordState);
             lines.add("§7Webhook destination: "
                     + (channelAvailable ? "§aValid" : "§cInvalid / Unconfigured"));
+<<<<<<< HEAD
+=======
         } else if (mode == IntegrationMode.HYBRID) {
             lines.add("§7Discord bot: " + colorForConnection(discordState) + discordState);
             lines.add("§7Configured channel: "
@@ -103,6 +109,7 @@ public record MineBridgeStatus(
             lines.add("§7Webhook status: " + colorForWebhook(webhookState) + webhookState);
             lines.add("§7Webhook destination: "
                     + (webhookDestinationValid ? "§aValid" : "§cInvalid / Unconfigured"));
+>>>>>>> origin/main
         } else {
             lines.add("§7Discord: " + colorForConnection(discordState) + discordState);
             lines.add("§7Configured channel: "

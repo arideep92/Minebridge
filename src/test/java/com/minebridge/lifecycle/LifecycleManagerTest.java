@@ -17,9 +17,12 @@ import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+<<<<<<< HEAD
+=======
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+>>>>>>> origin/main
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -560,6 +563,8 @@ class LifecycleManagerTest {
             assertFalse(log.contains(BOT_TOKEN), "Bot token found in log message: " + log);
         }
     }
+<<<<<<< HEAD
+=======
 
     private static ConfigManager.Settings createServerEventsSettings(
             IntegrationMode mode,
@@ -1009,4 +1014,5 @@ class LifecycleManagerTest {
         deferredAsyncTasks.get(0).run();
         assertTrue(botMessages.isEmpty(), "Partial startup interrupted by shutdown must not emit Server is online");
     }
+>>>>>>> origin/main
 }

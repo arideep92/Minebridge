@@ -34,10 +34,13 @@ public final class DiscordEventNotifier {
     }
 
     public void send(String channelId, MessageEmbed embed) {
+<<<<<<< HEAD
+=======
         send(channelId, embed, (UUID) null);
     }
 
     public void send(String channelId, MessageEmbed embed, UUID playerUuid) {
+>>>>>>> origin/main
         ConfigManager.Settings current = config.currentSettings();
         ConfigManager.DiscordEventsSettings settings = current.discordEvents();
         if (!settings.enabled() || !settings.embedsEnabled() || embed == null) {
@@ -46,6 +49,9 @@ public final class DiscordEventNotifier {
 
         if (current.mode() == IntegrationMode.WEBHOOK) {
             if (webhook != null) {
+<<<<<<< HEAD
+                webhook.sendEmbed(embed);
+=======
                 if (playerUuid != null) {
                     webhook.sendPlayerEmbed(embed, playerUuid);
                 } else {
@@ -65,12 +71,24 @@ public final class DiscordEventNotifier {
                         webhook.sendEmbed(embed);
                     }
                 }
+>>>>>>> origin/main
             }
         } else {
             if (discord != null) {
                 discord.sendEventEmbed(channelId, embed);
             }
         }
+<<<<<<< HEAD
+    }
+
+    public String footer() {
+        ConfigManager.Settings current = config.currentSettings();
+        String text = current.embedFooter() != null && !current.embedFooter().text().isBlank()
+                ? current.embedFooter().text()
+                : current.discordEvents().footer();
+        if (text == null || text.isBlank()) {
+            text = DiscordEmbedFactory.DEFAULT_FOOTER;
+=======
     }
 
     public void sendText(String channelId, String playerName, UUID playerUuid, String message) {
@@ -151,6 +169,7 @@ public final class DiscordEventNotifier {
                 : current.discordEvents().footer();
         if (DiscordEmbedFactory.isDefaultFooter(text)) {
             return "";
+>>>>>>> origin/main
         }
         String serverName = current.serverName() != null && !current.serverName().isBlank()
                 ? current.serverName()
@@ -159,6 +178,10 @@ public final class DiscordEventNotifier {
     }
 
     public String footerIconUrl() {
+<<<<<<< HEAD
+        ConfigManager.Settings current = config.currentSettings();
+        return current.embedFooter() != null ? current.embedFooter().iconUrl() : "";
+=======
         ConfigManager.Settings current = config != null ? config.currentSettings() : null;
         return current != null && current.embedFooter() != null ? current.embedFooter().iconUrl() : "";
     }
@@ -169,5 +192,6 @@ public final class DiscordEventNotifier {
             return "Minecraft Server";
         }
         return current.serverName();
+>>>>>>> origin/main
     }
 }

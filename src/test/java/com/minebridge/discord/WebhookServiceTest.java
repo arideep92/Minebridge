@@ -11,18 +11,27 @@ import okhttp3.Protocol;
 import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
+<<<<<<< HEAD
+=======
 import okio.Buffer;
+>>>>>>> origin/main
 import okio.Timeout;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.util.ArrayList;
+<<<<<<< HEAD
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+=======
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+>>>>>>> origin/main
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -186,16 +195,35 @@ class WebhookServiceTest {
         assertEquals(1, embeds.length());
 
         DataObject embedNode = embeds.getObject(0);
+<<<<<<< HEAD
+        assertEquals("PLAYER JOINED", embedNode.getString("title"));
+        assertEquals("Alex joined the server.", embedNode.getString("description"));
+        assertEquals(DiscordEmbedFactory.JOIN_COLOR, embedNode.getInt("color"));
+=======
         assertFalse(embedNode.hasKey("title"));
         assertEquals("Alex joined the server", embedNode.getObject("author").getString("name"));
         assertEquals("https://mc-heads.net/avatar/Alex/64", embedNode.getObject("author").getString("icon_url"));
         assertEquals(DiscordEmbedFactory.JOIN_COLOR, embedNode.getInt("color"));
         assertFalse(embedNode.hasKey("fields"));
         assertFalse(embedNode.hasKey("timestamp"));
+>>>>>>> origin/main
 
         DataObject footer = embedNode.getObject("footer");
         assertEquals("MineBridge | SMP", footer.getString("text"));
         assertEquals("https://icon.invalid", footer.getString("icon_url"));
+<<<<<<< HEAD
+
+        DataArray fields = embedNode.getArray("fields");
+        assertEquals(2, fields.length());
+        DataObject field1 = fields.getObject(0);
+        assertEquals("Player", field1.getString("name"));
+        assertEquals("Alex", field1.getString("value"));
+        assertTrue(field1.getBoolean("inline"));
+
+        DataObject field2 = fields.getObject(1);
+        assertEquals("Status", field2.getString("name"));
+        assertEquals("Online", field2.getString("value"));
+=======
     }
 
     @Test
@@ -219,6 +247,7 @@ class WebhookServiceTest {
 
         assertFalse(embedNode.hasKey("timestamp"), "Webhook embed payload must not have timestamp");
         assertFalse(embedNode.hasKey("footer"), "Webhook embed payload must not have default footer");
+>>>>>>> origin/main
     }
 
     @Test
@@ -420,6 +449,8 @@ class WebhookServiceTest {
     }
 
     @Test
+<<<<<<< HEAD
+=======
     void testSanitizeWebhookUsername() {
         assertEquals("Minecraft", WebhookService.sanitizeWebhookUsername(null));
         assertEquals("Minecraft", WebhookService.sanitizeWebhookUsername("   "));
@@ -457,6 +488,7 @@ class WebhookServiceTest {
     }
 
     @Test
+>>>>>>> origin/main
     void shutdownClosesQueueAndReleasesResources() {
         List<String> infos = new ArrayList<>();
         ConfigManager config = createConfig(VALID_WEBHOOK_URL, "Server");
@@ -474,6 +506,41 @@ class WebhookServiceTest {
     }
 
     @Test
+<<<<<<< HEAD
+    void shutdownCancelsInflightCallWithoutWaitingForWorker() throws InterruptedException {
+        CountDownLatch requestStarted = new CountDownLatch(1);
+        CountDownLatch cancelSignal = new CountDownLatch(1);
+        AtomicBoolean canceled = new AtomicBoolean();
+        Call.Factory callFactory = request -> new Call() {
+            private volatile boolean executed;
+
+            @Override
+            public Request request() {
+                return request;
+            }
+
+            @Override
+            public Response execute() throws IOException {
+                executed = true;
+                requestStarted.countDown();
+                boolean interrupted = false;
+                while (cancelSignal.getCount() > 0) {
+                    try {
+                        cancelSignal.await();
+                    } catch (InterruptedException exception) {
+                        interrupted = true;
+                    }
+                }
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+                return createResponse(request, 204, null, Map.of());
+            }
+
+            @Override
+            public void enqueue(Callback responseCallback) {
+                throw new UnsupportedOperationException();
+=======
     void shutdownDrainsAlreadyQueuedMessagesAndRepeatedShutdownIsIdempotent() {
         List<String> executedPayloads = new ArrayList<>();
         List<String> infos = new ArrayList<>();
@@ -637,10 +704,54 @@ class WebhookServiceTest {
                     Thread.currentThread().interrupt();
                 }
                 throw new IOException("Call cancelled");
+>>>>>>> origin/main
             }
 
             @Override
             public void cancel() {
+<<<<<<< HEAD
+                canceled.set(true);
+                cancelSignal.countDown();
+            }
+
+            @Override
+            public boolean isExecuted() {
+                return executed;
+            }
+
+            @Override
+            public boolean isCanceled() {
+                return canceled.get();
+            }
+
+            @Override
+            public Timeout timeout() {
+                return Timeout.NONE;
+            }
+
+            @Override
+            public Call clone() {
+                throw new UnsupportedOperationException();
+            }
+        };
+        WebhookService service = new WebhookService(
+                createConfig(VALID_WEBHOOK_URL, "Server"), callFactory, null, null);
+        service.start();
+        assertTrue(service.send("Alex", "", "Message"));
+        assertTrue(requestStarted.await(2, TimeUnit.SECONDS));
+
+        long stopStarted = System.nanoTime();
+        try {
+            service.stop();
+            long stopDurationMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - stopStarted);
+
+            assertTrue(stopDurationMillis < 1_500, "stop() blocked for " + stopDurationMillis + "ms");
+            assertTrue(canceled.get());
+        } finally {
+            cancelSignal.countDown();
+            service.stop();
+        }
+=======
                 cancelled.set(true);
                 cancelLatch.countDown();
             }
@@ -815,5 +926,6 @@ class WebhookServiceTest {
         assertEquals(acceptedCount.get() + rejectedCount.get(),
                 httpDelivered.get() + service.getOutgoingDropped(),
                 "Every sent message must be either delivered or accounted in outgoingDropped");
+>>>>>>> origin/main
     }
 }

@@ -2,11 +2,16 @@ package com.minebridge.hook;
 
 import com.minebridge.discord.RelayMessageFormatter;
 import com.minebridge.listener.ChatListener;
+<<<<<<< HEAD
+import org.junit.jupiter.api.Test;
+
+=======
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
+>>>>>>> origin/main
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -197,6 +202,8 @@ class LuckPermsHookTest {
         assertFalse(defaultHook.isAvailable());
         assertEquals("", defaultHook.getPrefix(TEST_UUID));
     }
+<<<<<<< HEAD
+=======
 
     @Test
     void playerWithPrefixFormattingInBotAndWebhook() {
@@ -381,4 +388,5 @@ class LuckPermsHookTest {
                     return null;
                 });
     }
+>>>>>>> origin/main
 }

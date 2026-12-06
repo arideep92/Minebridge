@@ -258,9 +258,14 @@ public final class UpdateChecker {
     }
 
     private final String installedVersion;
+<<<<<<< HEAD
+    private final boolean enabled;
+    private final Call.Factory callFactory;
+=======
     private volatile boolean enabled;
     private final Call.Factory callFactory;
     private final OkHttpClient defaultClient;
+>>>>>>> origin/main
     private final ExecutorService executor;
     private final boolean ownsExecutor;
     private final Consumer<String> infoLogger;
@@ -294,12 +299,23 @@ public final class UpdateChecker {
             ExecutorService executor,
             Consumer<String> infoLogger,
             Consumer<String> warningLogger) {
+<<<<<<< HEAD
+        this.installedVersion = installedVersion != null ? installedVersion.trim() : "1.3.0";
+=======
         this.installedVersion = installedVersion != null ? installedVersion.trim() : "1.4.2";
+>>>>>>> origin/main
         this.enabled = enabled;
         this.infoLogger = infoLogger != null ? infoLogger : msg -> {};
         this.warningLogger = warningLogger != null ? warningLogger : msg -> {};
 
         if (callFactory == null) {
+<<<<<<< HEAD
+            this.callFactory = new OkHttpClient.Builder()
+                    .connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
+                    .readTimeout(Duration.ofSeconds(READ_TIMEOUT_SECONDS))
+                    .build();
+        } else {
+=======
             this.defaultClient = new OkHttpClient.Builder()
                     .connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
                     .readTimeout(Duration.ofSeconds(READ_TIMEOUT_SECONDS))
@@ -307,6 +323,7 @@ public final class UpdateChecker {
             this.callFactory = this.defaultClient;
         } else {
             this.defaultClient = null;
+>>>>>>> origin/main
             this.callFactory = callFactory;
         }
 
@@ -440,6 +457,19 @@ public final class UpdateChecker {
             return;
         }
         if (result.updateAvailable()) {
+<<<<<<< HEAD
+            if (infoLogger != null) {
+                infoLogger.accept(String.format(
+                        "A new version of MineBridge is available: %s (installed: %s)",
+                        result.latestVersion(), result.installedVersion()));
+                infoLogger.accept(String.format(
+                        "Modrinth download URL: %s",
+                        result.releaseUrl()));
+            }
+        } else if (result.error() != null) {
+            if (warningLogger != null) {
+                warningLogger.accept("Could not check for updates: " + result.error());
+=======
             Consumer<String> logger = infoLogger != null ? infoLogger : warningLogger;
             if (logger != null) {
                 logger.accept("§6[MineBridge] §eInstalled version: §f" + result.installedVersion());
@@ -455,6 +485,7 @@ public final class UpdateChecker {
                 }
                 logger.accept("§7[MineBridge] §7Version: §f" + ver);
                 logger.accept("§e[MineBridge] §7Update check failed: §e" + result.error());
+>>>>>>> origin/main
             }
         } else {
             if (infoLogger != null) {
@@ -462,8 +493,12 @@ public final class UpdateChecker {
                 if (ver != null && (ver.startsWith("v") || ver.startsWith("V"))) {
                     ver = ver.substring(1);
                 }
+<<<<<<< HEAD
+                infoLogger.accept(String.format("MineBridge is up to date (v%s).", ver));
+=======
                 infoLogger.accept("§a[MineBridge] §7Version: §f" + ver);
                 infoLogger.accept("§a[MineBridge] §aUpdate status: Up to date");
+>>>>>>> origin/main
             }
         }
     }
@@ -494,6 +529,29 @@ public final class UpdateChecker {
      * the {@code minebridge.admin} permission.
      */
     public void notifyIfAdmin(CommandSender recipient, UpdateResult result) {
+<<<<<<< HEAD
+        if (!result.updateAvailable() || recipient == null) {
+            return;
+        }
+        if (recipient.hasPermission(ADMIN_PERMISSION)) {
+            String recipientId;
+            if (recipient instanceof org.bukkit.entity.Player player && player.getUniqueId() != null) {
+                recipientId = player.getUniqueId().toString();
+            } else if (recipient.getName() != null && !recipient.getName().isBlank()) {
+                recipientId = recipient.getName();
+            } else {
+                recipientId = String.valueOf(System.identityHashCode(recipient));
+            }
+            if (!notifiedRecipients.add(recipientId)) {
+                return;
+            }
+            recipient.sendMessage("§b[MineBridge] §eA newer release is available: §a"
+                    + result.latestVersion() + " §7(installed: §f" + result.installedVersion() + "§7)");
+            recipient.sendMessage("§b[MineBridge] §eDownload on Modrinth: §f" + result.releaseUrl());
+        }
+    }
+
+=======
         if (recipient == null || result == null || !result.enabled()) {
             return;
         }
@@ -576,6 +634,7 @@ public final class UpdateChecker {
         return String.valueOf(System.identityHashCode(recipient));
     }
 
+>>>>>>> origin/main
     /**
      * Cleans up the background executor service on plugin shutdown.
      */
@@ -584,7 +643,11 @@ public final class UpdateChecker {
         if (call != null && !call.isCanceled()) {
             call.cancel();
         }
+<<<<<<< HEAD
+        if (executor != null && !executor.isShutdown()) {
+=======
         if (ownsExecutor && executor != null && !executor.isShutdown()) {
+>>>>>>> origin/main
             executor.shutdown();
             try {
                 if (!executor.awaitTermination(2, TimeUnit.SECONDS)) {
@@ -595,6 +658,8 @@ public final class UpdateChecker {
                 Thread.currentThread().interrupt();
             }
         }
+<<<<<<< HEAD
+=======
         if (defaultClient != null) {
             defaultClient.dispatcher().cancelAll();
             defaultClient.dispatcher().executorService().shutdown();
@@ -608,6 +673,7 @@ public final class UpdateChecker {
             notifiedRecipients.clear();
             cachedResult = null;
         }
+>>>>>>> origin/main
     }
 
     /**
@@ -624,10 +690,13 @@ public final class UpdateChecker {
         return cachedResult;
     }
 
+<<<<<<< HEAD
+=======
     public void setCachedResult(UpdateResult cachedResult) {
         this.cachedResult = cachedResult;
     }
 
+>>>>>>> origin/main
     /**
      * Returns true if a newer update is available based on cached results.
      */
