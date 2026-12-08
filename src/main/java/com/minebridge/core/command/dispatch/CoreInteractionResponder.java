@@ -8,6 +8,8 @@ import com.minebridge.api.command.InteractionFailureReason;
 import com.minebridge.api.command.InteractionResponder;
 import com.minebridge.api.command.ResponseVisibility;
 import com.minebridge.api.command.TokenState;
+import com.minebridge.api.component.ComponentResponder;
+import com.minebridge.api.component.ModalDefinition;
 
 import java.util.ArrayDeque;
 import java.util.Objects;
@@ -23,7 +25,7 @@ import java.util.function.Supplier;
  * acknowledgement, projected-state validation, FIFO post-ACK queue, {@code 10008} reconciliation,
  * and monotonic deadline/token tracking.
  */
-public final class CoreInteractionResponder implements InteractionResponder {
+public final class CoreInteractionResponder implements ComponentResponder {
 
     public static final long INITIAL_ACK_DEADLINE_NANOS = 3_000_000_000L;
     public static final long TOKEN_LIFETIME_NANOS = 15L * 60L * 1_000_000_000L;
@@ -72,7 +74,11 @@ public final class CoreInteractionResponder implements InteractionResponder {
         this.nanoTimeSource = Objects.requireNonNull(nanoTimeSource, "nanoTimeSource must not be null");
     }
 
-    void setDeliveryFailureObserver(Consumer<InteractionFailureReason> deliveryFailureObserver) {
+    public void bindExtensionId(String extensionId) {
+        transport.bindExtensionId(extensionId);
+    }
+
+    public void setDeliveryFailureObserver(Consumer<InteractionFailureReason> deliveryFailureObserver) {
         this.deliveryFailureObserver = deliveryFailureObserver;
     }
 
@@ -133,6 +139,17 @@ public final class CoreInteractionResponder implements InteractionResponder {
                 ? AcknowledgementState.DEFERRED_EPHEMERAL
                 : AcknowledgementState.DEFERRED_PUBLIC;
         return beginInitialAck(() -> transport.sendDeferReply(visibility), target);
+    }
+
+    @Override
+    public CompletionStage<Void> deferEdit() {
+        return beginInitialAck(transport::sendDeferEdit, AcknowledgementState.DEFERRED_EDIT);
+    }
+
+    @Override
+    public CompletionStage<Void> showModal(ModalDefinition modal) {
+        Objects.requireNonNull(modal, "modal must not be null");
+        return beginInitialAck(() -> transport.sendShowModal(modal), AcknowledgementState.MODAL_SHOWN);
     }
 
     private CompletionStage<Void> beginInitialAck(
@@ -344,6 +361,7 @@ public final class CoreInteractionResponder implements InteractionResponder {
         if (resolved.status() == InteractionTransport.TransportResult.Status.UNKNOWN_MESSAGE_10008) {
             if (actualState == AcknowledgementState.DEFERRED_PUBLIC
                     || actualState == AcknowledgementState.DEFERRED_EPHEMERAL
+                    || actualState == AcknowledgementState.DEFERRED_EDIT
                     || actualState == AcknowledgementState.REPLIED) {
                 actualState = AcknowledgementState.DELETED;
             }
@@ -406,10 +424,12 @@ public final class CoreInteractionResponder implements InteractionResponder {
         return switch (opType) {
             case EDIT, DELETE -> state == AcknowledgementState.DEFERRED_PUBLIC
                     || state == AcknowledgementState.DEFERRED_EPHEMERAL
+                    || state == AcknowledgementState.DEFERRED_EDIT
                     || state == AcknowledgementState.REPLIED
                     || state == AcknowledgementState.UNCERTAIN;
             case FOLLOWUP -> state == AcknowledgementState.REPLIED
-                    || state == AcknowledgementState.DELETED;
+                    || state == AcknowledgementState.DELETED
+                    || state == AcknowledgementState.DEFERRED_EDIT;
         };
     }
 

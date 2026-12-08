@@ -1,5 +1,6 @@
 package com.minebridge.core.command.resilience;
 
+import com.minebridge.core.command.component.CoreComponentRegistry;
 import com.minebridge.core.command.dispatch.ExtensionDispatchGate;
 import com.minebridge.core.command.sync.CoreCommandRegistry;
 import com.minebridge.core.command.sync.ScopeSyncCoordinator;
@@ -28,6 +29,7 @@ public final class CoreShutdownCoordinator {
     }
 
     private final CoreCommandRegistry registry;
+    private volatile CoreComponentRegistry componentRegistry;
     private final ScopeSyncCoordinator syncCoordinator;
     private final Map<String, ExtensionDispatchGate> gates;
     private final ExtensionHealthMonitor healthMonitor;
@@ -64,6 +66,10 @@ public final class CoreShutdownCoordinator {
         this.warnLogger = Objects.requireNonNull(warnLogger, "warnLogger must not be null");
     }
 
+    public void setComponentRegistry(CoreComponentRegistry componentRegistry) {
+        this.componentRegistry = componentRegistry;
+    }
+
     public Map<String, Integer> shutdown(
             List<String> extensionOrder,
             ExtensionDisableCallback disableCallback,
@@ -81,6 +87,10 @@ public final class CoreShutdownCoordinator {
 
         // 2. Reject new registrar mutations and 3. Stop synchronization scheduling / cancel retries.
         registry.beginShutdown();
+        CoreComponentRegistry compReg = this.componentRegistry;
+        if (compReg != null) {
+            compReg.beginShutdown();
+        }
         syncCoordinator.stop();
 
         // 4. Drain all active handlers against one shared wall-clock deadline.
@@ -128,6 +138,9 @@ public final class CoreShutdownCoordinator {
             }
         }
         registry.clearAllOnShutdown();
+        if (compReg != null) {
+            compReg.clearAllOnShutdown();
+        }
 
         // 7. Shut down Core executors and close JDA resources.
         for (ExecutorService executor : executors) {

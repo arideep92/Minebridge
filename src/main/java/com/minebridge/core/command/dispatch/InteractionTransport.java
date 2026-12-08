@@ -4,6 +4,7 @@ import com.minebridge.api.command.CommandChoice;
 import com.minebridge.api.command.CommandReply;
 import com.minebridge.api.command.InteractionFailureReason;
 import com.minebridge.api.command.ResponseVisibility;
+import com.minebridge.api.component.ModalDefinition;
 
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -64,4 +65,17 @@ public interface InteractionTransport {
     CompletableFuture<TransportResult> sendFollowup(CommandReply reply, ResponseVisibility visibility);
 
     CompletableFuture<TransportResult> sendAutocompleteChoices(List<CommandChoice> choices);
+
+    default void bindExtensionId(String extensionId) {
+    }
+
+    default CompletableFuture<TransportResult> sendDeferEdit() {
+        return CompletableFuture.completedFuture(
+                TransportResult.definitiveError("Defer edit not supported by transport", null));
+    }
+
+    default CompletableFuture<TransportResult> sendShowModal(ModalDefinition modal) {
+        return CompletableFuture.completedFuture(
+                TransportResult.definitiveError("Show modal not supported by transport", null));
+    }
 }

@@ -21,12 +21,18 @@ import com.minebridge.api.command.InteractionContext;
 import com.minebridge.api.command.InteractionResponder;
 import com.minebridge.api.command.MentionableTargetType;
 import com.minebridge.api.command.SlashCommandContext;
+import com.minebridge.api.component.ButtonInteractionContext;
+import com.minebridge.api.component.ComponentResponder;
+import com.minebridge.api.component.ModalSubmitContext;
+import com.minebridge.api.component.SelectMenuInteractionContext;
 import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.IMentionable;
 import net.dv8tion.jda.api.entities.Member;
+import net.dv8tion.jda.api.entities.Mentions;
 import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.Role;
 import net.dv8tion.jda.api.entities.User;
+import net.dv8tion.jda.api.entities.channel.middleman.GuildChannel;
 import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
 import net.dv8tion.jda.api.entities.channel.unions.GuildChannelUnion;
 import net.dv8tion.jda.api.interactions.AutoCompleteQuery;
@@ -36,11 +42,19 @@ import net.dv8tion.jda.api.interactions.commands.CommandAutoCompleteInteraction;
 import net.dv8tion.jda.api.interactions.commands.OptionMapping;
 import net.dv8tion.jda.api.interactions.commands.OptionType;
 import net.dv8tion.jda.api.interactions.commands.SlashCommandInteraction;
+import net.dv8tion.jda.api.interactions.components.buttons.ButtonInteraction;
+import net.dv8tion.jda.api.interactions.components.selections.EntitySelectInteraction;
+import net.dv8tion.jda.api.interactions.components.selections.StringSelectInteraction;
+import net.dv8tion.jda.api.interactions.modals.ModalInteraction;
+import net.dv8tion.jda.api.interactions.modals.ModalMapping;
 
 import java.math.BigInteger;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -342,10 +356,14 @@ public final class InteractionContextMapper {
     }
 
     private static Optional<IntegrationType> mapIntegrationType(Interaction interaction) {
-        if (interaction.getIntegrationOwners().isGuildIntegration()) {
+        var owners = interaction.getIntegrationOwners();
+        if (owners == null) {
+            return Optional.empty();
+        }
+        if (owners.isGuildIntegration()) {
             return Optional.of(IntegrationType.GUILD_INSTALL);
         }
-        if (interaction.getIntegrationOwners().isUserIntegration()) {
+        if (owners.isUserIntegration()) {
             return Optional.of(IntegrationType.USER_INSTALL);
         }
         return Optional.empty();
@@ -389,6 +407,159 @@ public final class InteractionContextMapper {
         };
     }
 
+    public static ButtonInteractionContext mapButtonContext(
+            ButtonInteraction event,
+            String localId,
+            String matchedRoute,
+            ComponentResponder responder) {
+        String userLocaleTag = event.getUserLocale().getLocale();
+        Optional<String> guildLocaleTag = event.isFromGuild()
+                ? Optional.of(event.getGuildLocale().getLocale())
+                : Optional.empty();
+        return new MappedButtonInteractionContext(
+                event.getIdLong(),
+                localId,
+                matchedRoute,
+                event.getMessage().getIdLong(),
+                mapIntegrationType(event),
+                mapInteractionContext(event.getContext()),
+                mapActor(event.getUser(), event.getMember()),
+                mapGuild(event.getGuild()),
+                mapChannel(event.getChannel()),
+                userLocaleTag,
+                parseKnownLocale(userLocaleTag),
+                guildLocaleTag,
+                guildLocaleTag.flatMap(InteractionContextMapper::parseKnownLocale),
+                event.getTimeCreated().toInstant(),
+                responder);
+    }
+
+    public static SelectMenuInteractionContext mapStringSelectContext(
+            StringSelectInteraction event,
+            String localId,
+            String matchedRoute,
+            ComponentResponder responder) {
+        String userLocaleTag = event.getUserLocale().getLocale();
+        Optional<String> guildLocaleTag = event.isFromGuild()
+                ? Optional.of(event.getGuildLocale().getLocale())
+                : Optional.empty();
+        return new MappedSelectMenuInteractionContext(
+                event.getIdLong(),
+                localId,
+                matchedRoute,
+                event.getMessage().getIdLong(),
+                mapIntegrationType(event),
+                mapInteractionContext(event.getContext()),
+                mapActor(event.getUser(), event.getMember()),
+                mapGuild(event.getGuild()),
+                mapChannel(event.getChannel()),
+                userLocaleTag,
+                parseKnownLocale(userLocaleTag),
+                guildLocaleTag,
+                guildLocaleTag.flatMap(InteractionContextMapper::parseKnownLocale),
+                event.getTimeCreated().toInstant(),
+                responder,
+                List.copyOf(event.getValues()),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of());
+    }
+
+    public static SelectMenuInteractionContext mapEntitySelectContext(
+            EntitySelectInteraction event,
+            String localId,
+            String matchedRoute,
+            ComponentResponder responder) {
+        String userLocaleTag = event.getUserLocale().getLocale();
+        Optional<String> guildLocaleTag = event.isFromGuild()
+                ? Optional.of(event.getGuildLocale().getLocale())
+                : Optional.empty();
+
+        List<String> rawValues = new ArrayList<>();
+        for (IMentionable m : event.getValues()) {
+            rawValues.add(m.getId());
+        }
+
+        Mentions mentions = event.getMentions();
+        List<DiscordUser> users = mentions != null
+                ? mentions.getUsers().stream().map(InteractionContextMapper::mapUser).toList()
+                : List.of();
+        List<DiscordMember> members = mentions != null
+                ? mentions.getMembers().stream().map(InteractionContextMapper::mapMember).toList()
+                : List.of();
+        List<DiscordRole> roles = mentions != null
+                ? mentions.getRoles().stream()
+                        .map(r -> new DiscordRole(r.getIdLong(), r.getName(), r.getPosition()))
+                        .toList()
+                : List.of();
+        List<DiscordChannel> channels = mentions != null
+                ? mentions.getChannels().stream()
+                        .map(InteractionContextMapper::mapGuildChannel)
+                        .toList()
+                : List.of();
+
+        return new MappedSelectMenuInteractionContext(
+                event.getIdLong(),
+                localId,
+                matchedRoute,
+                event.getMessage().getIdLong(),
+                mapIntegrationType(event),
+                mapInteractionContext(event.getContext()),
+                mapActor(event.getUser(), event.getMember()),
+                mapGuild(event.getGuild()),
+                mapChannel(event.getChannel()),
+                userLocaleTag,
+                parseKnownLocale(userLocaleTag),
+                guildLocaleTag,
+                guildLocaleTag.flatMap(InteractionContextMapper::parseKnownLocale),
+                event.getTimeCreated().toInstant(),
+                responder,
+                List.copyOf(rawValues),
+                List.copyOf(users),
+                List.copyOf(members),
+                List.copyOf(roles),
+                List.copyOf(channels));
+    }
+
+    public static ModalSubmitContext mapModalContext(
+            ModalInteraction event,
+            String localId,
+            String matchedRoute,
+            InteractionResponder responder) {
+        String userLocaleTag = event.getUserLocale().getLocale();
+        Optional<String> guildLocaleTag = event.isFromGuild()
+                ? Optional.of(event.getGuildLocale().getLocale())
+                : Optional.empty();
+        Map<String, String> orderedValues = new LinkedHashMap<>();
+        for (ModalMapping mapping : event.getValues()) {
+            orderedValues.put(mapping.getId(), mapping.getAsString());
+        }
+        return new MappedModalSubmitContext(
+                event.getIdLong(),
+                localId,
+                matchedRoute,
+                Collections.unmodifiableMap(orderedValues),
+                mapIntegrationType(event),
+                mapInteractionContext(event.getContext()),
+                mapActor(event.getUser(), event.getMember()),
+                mapGuild(event.getGuild()),
+                mapChannel(event.getChannel()),
+                userLocaleTag,
+                parseKnownLocale(userLocaleTag),
+                guildLocaleTag,
+                guildLocaleTag.flatMap(InteractionContextMapper::parseKnownLocale),
+                event.getTimeCreated().toInstant(),
+                responder);
+    }
+
+    private static DiscordChannel mapGuildChannel(GuildChannel ch) {
+        return new DiscordChannel(
+                ch.getIdLong(),
+                Optional.ofNullable(ch.getName()),
+                DiscordChannelType.of(ch.getType().getId()));
+    }
+
     private record MappedSlashCommandContext(
             long getInteractionId,
             String getCommandName,
@@ -428,5 +599,68 @@ public final class InteractionContextMapper {
             AutocompleteResponder getResponder,
             FocusedOptionValue getFocusedOption,
             Map<String, CommandOptionValue> getEnteredOptions) implements AutocompleteContext {
+    }
+
+    private record MappedButtonInteractionContext(
+            long getInteractionId,
+            String getComponentId,
+            String getMatchedRoute,
+            long getMessageId,
+            Optional<IntegrationType> getIntegrationType,
+            Optional<InteractionContext> getInteractionContext,
+            InteractionActor getActor,
+            Optional<DiscordGuild> getGuild,
+            Optional<DiscordChannel> getChannel,
+            String getInteractionLocaleTag,
+            Optional<DiscordLocale> getInteractionLocale,
+            Optional<String> getGuildLocaleTag,
+            Optional<DiscordLocale> getGuildLocale,
+            Instant getCreatedAt,
+            ComponentResponder getResponder) implements ButtonInteractionContext {
+    }
+
+    private record MappedSelectMenuInteractionContext(
+            long getInteractionId,
+            String getComponentId,
+            String getMatchedRoute,
+            long getMessageId,
+            Optional<IntegrationType> getIntegrationType,
+            Optional<InteractionContext> getInteractionContext,
+            InteractionActor getActor,
+            Optional<DiscordGuild> getGuild,
+            Optional<DiscordChannel> getChannel,
+            String getInteractionLocaleTag,
+            Optional<DiscordLocale> getInteractionLocale,
+            Optional<String> getGuildLocaleTag,
+            Optional<DiscordLocale> getGuildLocale,
+            Instant getCreatedAt,
+            ComponentResponder getResponder,
+            List<String> getSelectedValues,
+            List<DiscordUser> getSelectedUsers,
+            List<DiscordMember> getSelectedMembers,
+            List<DiscordRole> getSelectedRoles,
+            List<DiscordChannel> getSelectedChannels) implements SelectMenuInteractionContext {
+    }
+
+    private record MappedModalSubmitContext(
+            long getInteractionId,
+            String getModalId,
+            String getMatchedRoute,
+            Map<String, String> getValues,
+            Optional<IntegrationType> getIntegrationType,
+            Optional<InteractionContext> getInteractionContext,
+            InteractionActor getActor,
+            Optional<DiscordGuild> getGuild,
+            Optional<DiscordChannel> getChannel,
+            String getInteractionLocaleTag,
+            Optional<DiscordLocale> getInteractionLocale,
+            Optional<String> getGuildLocaleTag,
+            Optional<DiscordLocale> getGuildLocale,
+            Instant getCreatedAt,
+            InteractionResponder getResponder) implements ModalSubmitContext {
+        @Override
+        public Optional<String> getValue(String fieldId) {
+            return Optional.ofNullable(getValues.get(fieldId));
+        }
     }
 }

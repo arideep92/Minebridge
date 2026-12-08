@@ -3,9 +3,17 @@ package com.minebridge.core.command.dispatch;
 import com.minebridge.api.command.CommandScope;
 import com.minebridge.api.command.SlashCommandContext;
 import com.minebridge.api.command.AutocompleteContext;
+import com.minebridge.api.component.ButtonInteractionContext;
+import com.minebridge.api.component.ComponentResponder;
+import com.minebridge.api.component.ModalSubmitContext;
+import com.minebridge.api.component.SelectMenuInteractionContext;
 import com.minebridge.core.command.sync.ScopeKey;
+import net.dv8tion.jda.api.events.interaction.ModalInteractionEvent;
 import net.dv8tion.jda.api.events.interaction.command.CommandAutoCompleteInteractionEvent;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
+import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
+import net.dv8tion.jda.api.events.interaction.component.EntitySelectInteractionEvent;
+import net.dv8tion.jda.api.events.interaction.component.StringSelectInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import net.dv8tion.jda.api.interactions.callbacks.IReplyCallback;
 import net.dv8tion.jda.api.interactions.commands.CommandAutoCompleteInteraction;
@@ -165,6 +173,104 @@ public final class DiscordInteractionListener extends ListenerAdapter {
                 return createEmergencyResponder(null, event);
             }
         });
+    }
+
+    @Override
+    public void onButtonInteraction(ButtonInteractionEvent event) {
+        long receivedNanos = nanoTimeSource.getAsLong();
+        CoreInteractionResponder responder = new CoreInteractionResponder(
+                new JdaInteractionTransport((IReplyCallback) event), receivedNanos, nanoTimeSource);
+        dispatcher.dispatchButton(new InteractionDispatcher.ComponentRequest<>() {
+            @Override public long interactionId() { return event.getIdLong(); }
+            @Override public String wireCustomId() { return event.getComponentId(); }
+            @Override public long receivedNanos() { return receivedNanos; }
+            @Override public ComponentResponder responder() { return responder; }
+            @Override public ButtonInteractionContext buildContext(String localId, String matchedRoute) {
+                return InteractionContextMapper.mapButtonContext(event, localId, matchedRoute, responder);
+            }
+            @Override public InteractionDispatcher.EmergencyResponder emergencyResponder() {
+                return createReplyEmergencyResponder(event);
+            }
+        });
+    }
+
+    @Override
+    public void onStringSelectInteraction(StringSelectInteractionEvent event) {
+        long receivedNanos = nanoTimeSource.getAsLong();
+        CoreInteractionResponder responder = new CoreInteractionResponder(
+                new JdaInteractionTransport((IReplyCallback) event), receivedNanos, nanoTimeSource);
+        dispatcher.dispatchSelectMenu(new InteractionDispatcher.ComponentRequest<>() {
+            @Override public long interactionId() { return event.getIdLong(); }
+            @Override public String wireCustomId() { return event.getComponentId(); }
+            @Override public long receivedNanos() { return receivedNanos; }
+            @Override public ComponentResponder responder() { return responder; }
+            @Override public SelectMenuInteractionContext buildContext(String localId, String matchedRoute) {
+                return InteractionContextMapper.mapStringSelectContext(event, localId, matchedRoute, responder);
+            }
+            @Override public InteractionDispatcher.EmergencyResponder emergencyResponder() {
+                return createReplyEmergencyResponder(event);
+            }
+        });
+    }
+
+    @Override
+    public void onEntitySelectInteraction(EntitySelectInteractionEvent event) {
+        long receivedNanos = nanoTimeSource.getAsLong();
+        CoreInteractionResponder responder = new CoreInteractionResponder(
+                new JdaInteractionTransport((IReplyCallback) event), receivedNanos, nanoTimeSource);
+        dispatcher.dispatchSelectMenu(new InteractionDispatcher.ComponentRequest<>() {
+            @Override public long interactionId() { return event.getIdLong(); }
+            @Override public String wireCustomId() { return event.getComponentId(); }
+            @Override public long receivedNanos() { return receivedNanos; }
+            @Override public ComponentResponder responder() { return responder; }
+            @Override public SelectMenuInteractionContext buildContext(String localId, String matchedRoute) {
+                return InteractionContextMapper.mapEntitySelectContext(event, localId, matchedRoute, responder);
+            }
+            @Override public InteractionDispatcher.EmergencyResponder emergencyResponder() {
+                return createReplyEmergencyResponder(event);
+            }
+        });
+    }
+
+    @Override
+    public void onModalInteraction(ModalInteractionEvent event) {
+        long receivedNanos = nanoTimeSource.getAsLong();
+        CoreInteractionResponder responder = new CoreInteractionResponder(
+                new JdaInteractionTransport((IReplyCallback) event), receivedNanos, nanoTimeSource);
+        dispatcher.dispatchModal(new InteractionDispatcher.ModalRequest() {
+            @Override public long interactionId() { return event.getIdLong(); }
+            @Override public String wireCustomId() { return event.getModalId(); }
+            @Override public long receivedNanos() { return receivedNanos; }
+            @Override public CoreInteractionResponder responder() { return responder; }
+            @Override public ModalSubmitContext buildContext(String localId, String matchedRoute) {
+                return InteractionContextMapper.mapModalContext(event, localId, matchedRoute, responder);
+            }
+            @Override public InteractionDispatcher.EmergencyResponder emergencyResponder() {
+                return createReplyEmergencyResponder(event);
+            }
+        });
+    }
+
+    private static InteractionDispatcher.EmergencyResponder createReplyEmergencyResponder(IReplyCallback replyCallback) {
+        return new InteractionDispatcher.EmergencyResponder() {
+            @Override
+            public void sendUnavailable() {
+                replyCallback.reply("This interaction is currently unavailable.")
+                        .setEphemeral(true)
+                        .queue(ignored -> {}, error -> {});
+            }
+
+            @Override
+            public void sendBusy() {
+                replyCallback.reply("Server is currently busy; please try again shortly.")
+                        .setEphemeral(true)
+                        .queue(ignored -> {}, error -> {});
+            }
+
+            @Override
+            public void sendEmptyAutocomplete() {
+            }
+        };
     }
 
     private static InteractionDispatcher.EmergencyResponder createEmergencyResponder(

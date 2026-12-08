@@ -11,6 +11,15 @@ import com.minebridge.api.command.InteractionResponder;
 import com.minebridge.api.command.ResponseVisibility;
 import com.minebridge.api.command.SlashCommandContext;
 import com.minebridge.api.command.TokenState;
+import com.minebridge.api.component.ButtonInteractionContext;
+import com.minebridge.api.component.ButtonInteractionHandler;
+import com.minebridge.api.component.ComponentResponder;
+import com.minebridge.api.component.ModalSubmitContext;
+import com.minebridge.api.component.ModalSubmitHandler;
+import com.minebridge.api.component.SelectMenuInteractionContext;
+import com.minebridge.api.component.SelectMenuInteractionHandler;
+import com.minebridge.core.command.component.ComponentRouter;
+import com.minebridge.core.command.component.ComponentWireIdCodec;
 import com.minebridge.core.command.sync.ScopeKey;
 
 import java.util.Collections;
@@ -104,7 +113,36 @@ public final class InteractionDispatcher {
         EmergencyResponder emergencyResponder();
     }
 
+    public interface ComponentRequest<C> {
+        long interactionId();
+
+        String wireCustomId();
+
+        long receivedNanos();
+
+        ComponentResponder responder();
+
+        C buildContext(String localId, String matchedRoute);
+
+        EmergencyResponder emergencyResponder();
+    }
+
+    public interface ModalRequest {
+        long interactionId();
+
+        String wireCustomId();
+
+        long receivedNanos();
+
+        InteractionResponder responder();
+
+        ModalSubmitContext buildContext(String localId, String matchedRoute);
+
+        EmergencyResponder emergencyResponder();
+    }
+
     private final CommandRouter router;
+    private volatile ComponentRouter componentRouter;
     private final InteractionDeduplicator deduplicator;
     private final Executor slashExecutor;
     private final Executor autocompleteExecutor;
@@ -165,6 +203,10 @@ public final class InteractionDispatcher {
 
     public void setObserver(DispatchObserver observer) {
         this.observer = Objects.requireNonNull(observer, "observer must not be null");
+    }
+
+    public void setComponentRouter(ComponentRouter componentRouter) {
+        this.componentRouter = componentRouter;
     }
 
     /**
@@ -327,6 +369,127 @@ public final class InteractionDispatcher {
         }
     }
 
+    public void dispatchButton(ComponentRequest<ButtonInteractionContext> request) {
+        dispatchRoutedComponent(
+                request.interactionId(),
+                request.wireCustomId(),
+                request.receivedNanos(),
+                request.responder(),
+                request.emergencyResponder(),
+                (cr, extId, localId) -> cr.resolveButton(extId, localId),
+                (route, localId) -> route.handler().handle(request.buildContext(localId, route.matchedRoute())));
+    }
+
+    public void dispatchSelectMenu(ComponentRequest<SelectMenuInteractionContext> request) {
+        dispatchRoutedComponent(
+                request.interactionId(),
+                request.wireCustomId(),
+                request.receivedNanos(),
+                request.responder(),
+                request.emergencyResponder(),
+                (cr, extId, localId) -> cr.resolveSelectMenu(extId, localId),
+                (route, localId) -> route.handler().handle(request.buildContext(localId, route.matchedRoute())));
+    }
+
+    public void dispatchModal(ModalRequest request) {
+        dispatchRoutedComponent(
+                request.interactionId(),
+                request.wireCustomId(),
+                request.receivedNanos(),
+                request.responder(),
+                request.emergencyResponder(),
+                (cr, extId, localId) -> cr.resolveModal(extId, localId),
+                (route, localId) -> route.handler().handle(request.buildContext(localId, route.matchedRoute())));
+    }
+
+    @FunctionalInterface
+    private interface ComponentRouteResolver<H> {
+        Optional<ComponentRouter.ResolvedRoute<H>> resolve(ComponentRouter router, String extensionId, String localId);
+    }
+
+    @FunctionalInterface
+    private interface ComponentStageInvoker<H> {
+        CompletionStage<Void> invoke(ComponentRouter.ResolvedRoute<H> route, String localId);
+    }
+
+    private <H> void dispatchRoutedComponent(
+            long interactionId,
+            String wireCustomId,
+            long receivedNanos,
+            InteractionResponder responder,
+            EmergencyResponder emergencyResponder,
+            ComponentRouteResolver<H> resolver,
+            ComponentStageInvoker<H> invoker) {
+        long ackDeadlineNanos = receivedNanos + SLASH_ACK_DEADLINE_NANOS;
+        InteractionDeduplicator.AcquireOutcome dedup = deduplicator.tryAcquire(interactionId);
+        if (dedup == InteractionDeduplicator.AcquireOutcome.DUPLICATE) {
+            return;
+        }
+        if (dedup == InteractionDeduplicator.AcquireOutcome.CAPACITY_EXHAUSTED) {
+            observer.onDedupExhausted(false);
+            if (!isPastDeadline(ackDeadlineNanos)) {
+                emergencyResponder.sendBusy();
+            }
+            return;
+        }
+
+        ComponentRouter cr = this.componentRouter;
+        Optional<ComponentWireIdCodec.ParsedWireId> parsedOpt = ComponentWireIdCodec.parse(wireCustomId);
+        if (cr == null || parsedOpt.isEmpty()) {
+            if (!isPastDeadline(ackDeadlineNanos)) {
+                emergencyResponder.sendUnavailable();
+            }
+            return;
+        }
+
+        ComponentWireIdCodec.ParsedWireId parsed = parsedOpt.get();
+        Optional<ComponentRouter.ResolvedRoute<H>> routeOpt =
+                resolver.resolve(cr, parsed.extensionId(), parsed.localId());
+        if (routeOpt.isEmpty()) {
+            if (!isPastDeadline(ackDeadlineNanos)) {
+                emergencyResponder.sendUnavailable();
+            }
+            return;
+        }
+
+        ComponentRouter.ResolvedRoute<H> route = routeOpt.get();
+        ExtensionDispatchGate gate = gates.get(route.extensionId());
+        if (gate == null) {
+            if (!isPastDeadline(ackDeadlineNanos)) {
+                emergencyResponder.sendUnavailable();
+            }
+            return;
+        }
+
+        ExtensionDispatchGate.AdmissionResult admission = gate.tryAdmit(false, route.generation());
+        if (!admission.admitted()) {
+            observer.onRejected(route.extensionId(), false, admission.rejectionReason());
+            if (!isPastDeadline(ackDeadlineNanos)) {
+                if (admission.rejectionReason() == ExtensionDispatchGate.RejectionReason.BUSY) {
+                    emergencyResponder.sendBusy();
+                } else {
+                    emergencyResponder.sendUnavailable();
+                }
+            }
+            return;
+        }
+
+        ExtensionDispatchGate.AdmissionPermit permit = admission.permit();
+        try {
+            slashExecutor.execute(() -> executeInteractiveStage(
+                    route.extensionId(),
+                    responder,
+                    permit,
+                    () -> invoker.invoke(route, parsed.localId())));
+        } catch (RejectedExecutionException rejected) {
+            permit.release();
+            observer.onRejected(route.extensionId(), false, ExtensionDispatchGate.RejectionReason.BUSY);
+            if (!isPastDeadline(ackDeadlineNanos)) {
+                emergencyResponder.sendBusy();
+            }
+        }
+    }
+
     private void executeSlash(
             CommandRouter.ResolvedSlashRoute route,
             SlashRequest request,
@@ -334,20 +497,43 @@ public final class InteractionDispatcher {
         long startNanos = nanoTimeSource.getAsLong();
         SlashCommandContext context = request.context();
         InteractionResponder responder = context.getResponder();
+        executeInteractiveStage(
+                route.extensionId(),
+                responder,
+                permit,
+                () -> route.handler().handle(context),
+                startNanos);
+    }
+
+    private void executeInteractiveStage(
+            String extensionId,
+            InteractionResponder responder,
+            ExtensionDispatchGate.AdmissionPermit permit,
+            java.util.function.Supplier<CompletionStage<Void>> handlerCall) {
+        executeInteractiveStage(extensionId, responder, permit, handlerCall, nanoTimeSource.getAsLong());
+    }
+
+    private void executeInteractiveStage(
+            String extensionId,
+            InteractionResponder responder,
+            ExtensionDispatchGate.AdmissionPermit permit,
+            java.util.function.Supplier<CompletionStage<Void>> handlerCall,
+            long startNanos) {
         if (responder instanceof CoreInteractionResponder coreResponder) {
+            coreResponder.bindExtensionId(extensionId);
             coreResponder.setDeliveryFailureObserver(
-                    reason -> observer.onDeliveryFailure(route.extensionId(), false, reason));
+                    reason -> observer.onDeliveryFailure(extensionId, false, reason));
         }
         AtomicBoolean observationFinished = new AtomicBoolean(false);
         CompletionStage<Void> stage;
         try {
-            stage = route.handler().handle(context);
+            stage = handlerCall.get();
         } catch (Throwable error) {
             permit.release();
             observationFinished.set(true);
             if (!detachedOnShutdown && !isDeliveryException(error)) {
                 observer.onHandlerFailure(
-                        route.extensionId(), false, error, nanoTimeSource.getAsLong() - startNanos);
+                        extensionId, false, error, nanoTimeSource.getAsLong() - startNanos);
             }
             if (!detachedOnShutdown) {
                 sendSlashFallbackIfPermitted(responder, "An internal error occurred while executing this command.");
@@ -360,9 +546,9 @@ public final class InteractionDispatcher {
             observationFinished.set(true);
             if (!detachedOnShutdown) {
                 observer.onHandlerFailure(
-                        route.extensionId(),
+                        extensionId,
                         false,
-                        new IllegalStateException("SlashCommandHandler returned null CompletionStage"),
+                        new IllegalStateException("Handler returned null CompletionStage"),
                         nanoTimeSource.getAsLong() - startNanos);
                 sendSlashFallbackIfPermitted(responder, "An internal error occurred while executing this command.");
             }
@@ -384,7 +570,7 @@ public final class InteractionDispatcher {
                 sendSlashFallbackIfPermitted(responder, "Command execution timed out.");
                 bestEffortCancel(stage);
                 observer.onHandlerTimeout(
-                        route.extensionId(), false, nanoTimeSource.getAsLong() - startNanos);
+                        extensionId, false, nanoTimeSource.getAsLong() - startNanos);
             }
         }, slashTimeoutNanos, TimeUnit.NANOSECONDS);
         execution.timeoutTask = timeoutTask;
@@ -406,12 +592,12 @@ public final class InteractionDispatcher {
             }
             if (error != null) {
                 if (!isDeliveryException(error)) {
-                    observer.onHandlerFailure(route.extensionId(), false, error, elapsed);
+                    observer.onHandlerFailure(extensionId, false, error, elapsed);
                     sendSlashFallbackIfPermitted(responder, "An internal error occurred while executing this command.");
                 }
                 return;
             }
-            observer.onHandlerSuccess(route.extensionId(), false, elapsed);
+            observer.onHandlerSuccess(extensionId, false, elapsed);
             if (responder.getAcknowledgementState() == AcknowledgementState.PENDING
                     && responder.getAckDeadlineState() == AckDeadlineState.WITHIN_DEADLINE) {
                 sendSlashFallbackIfPermitted(responder, "Command completed without a response.");

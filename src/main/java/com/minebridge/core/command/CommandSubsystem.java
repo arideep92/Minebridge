@@ -5,11 +5,14 @@ import com.minebridge.api.IntegrationMode;
 import com.minebridge.api.MineBridgeAPI;
 import com.minebridge.api.command.InteractionFailureReason;
 import com.minebridge.api.command.SlashCommandRegistrar;
+import com.minebridge.api.component.ComponentRegistrar;
 import com.minebridge.api.extension.ExtensionDescriptor;
 import com.minebridge.api.extension.MineBridgeBootstrap;
 import com.minebridge.api.extension.MineBridgeCapability;
 import com.minebridge.api.extension.MineBridgeExtension;
 import com.minebridge.api.extension.MineBridgeExtensionContext;
+import com.minebridge.core.command.component.ComponentRouter;
+import com.minebridge.core.command.component.CoreComponentRegistry;
 import com.minebridge.core.command.dispatch.CommandRouter;
 import com.minebridge.core.command.dispatch.DiscordInteractionListener;
 import com.minebridge.core.command.dispatch.ExtensionDispatchGate;
@@ -73,6 +76,7 @@ public final class CommandSubsystem {
     private final CoreMineBridgeBootstrap bootstrap;
 
     private final CommandRouter router;
+    private final ComponentRouter componentRouter;
     private final CoreMetricsRecorder metrics;
     private final ExtensionHealthMonitor healthMonitor;
     private final ScheduledExecutorService syncRetryExecutor;
@@ -83,6 +87,7 @@ public final class CommandSubsystem {
     private final SyncRetryScheduler retryScheduler;
     private final ScopeSyncCoordinator syncCoordinator;
     private final CoreCommandRegistry registry;
+    private final CoreComponentRegistry componentRegistry;
     private final InteractionDeduplicator deduplicator;
     private final InteractionDispatcher dispatcher;
     private final DiscordInteractionListener interactionListener;
@@ -167,6 +172,8 @@ public final class CommandSubsystem {
                 this.errorLogger);
 
         this.registry = new CoreCommandRegistry(router, syncCoordinator);
+        this.componentRouter = new ComponentRouter();
+        this.componentRegistry = new CoreComponentRegistry(componentRouter);
         this.deduplicator = new InteractionDeduplicator();
         this.dispatcher = new InteractionDispatcher(
                 router,
@@ -176,6 +183,7 @@ public final class CommandSubsystem {
                 timeoutScheduler,
                 InteractionDispatcher.DEFAULT_SLASH_TIMEOUT_NANOS,
                 this.nanoTimeSource);
+        this.dispatcher.setComponentRouter(componentRouter);
         this.dispatcher.setObserver(new ObservabilityDispatchObserver());
 
         this.interactionListener = new DiscordInteractionListener(dispatcher, this.nanoTimeSource);
@@ -200,6 +208,14 @@ public final class CommandSubsystem {
 
     public CoreCommandRegistry getRegistry() {
         return registry;
+    }
+
+    public CoreComponentRegistry getComponentRegistry() {
+        return componentRegistry;
+    }
+
+    public ComponentRouter getComponentRouter() {
+        return componentRouter;
     }
 
     public ScopeSyncCoordinator getSyncCoordinator() {
@@ -246,15 +262,21 @@ public final class CommandSubsystem {
 
             ExtensionDispatchGate gate = dispatcher.getOrCreateGate(extId);
             long generation = registry.beginEnable(extId);
+            componentRegistry.beginEnable(extId, generation);
             SlashCommandRegistrar registrar = reg.getRequiredCapabilities().contains(MineBridgeCapability.SLASH_COMMANDS)
                     ? registry.createRegistrar(extId)
                     : null;
-            CoreExtensionContext context = createExtensionContext(descriptor, registrar);
+            ComponentRegistrar componentRegistrar =
+                    reg.getRequiredCapabilities().contains(MineBridgeCapability.INTERACTIVE_COMPONENTS)
+                            ? componentRegistry.createRegistrar(extId)
+                            : null;
+            CoreExtensionContext context = createExtensionContext(descriptor, registrar, componentRegistrar);
             ManagedExtension managed = new ManagedExtension(reg, context, gate);
 
             try {
                 reg.getExtension().onExtensionEnable(context);
                 registry.commitEnable(extId);
+                componentRegistry.commitEnable(extId);
                 gate.enable(generation);
                 healthMonitor.recordEnableSuccess(extId);
                 managed.enabled = true;
@@ -263,6 +285,7 @@ public final class CommandSubsystem {
                 infoLogger.accept("Enabled MineBridge extension '" + extId + "' v" + descriptor.getVersion());
             } catch (Throwable t) {
                 registry.rollbackEnable(extId);
+                componentRegistry.rollbackEnable(extId);
                 gate.markDisabled();
                 healthMonitor.recordEnableFailure(extId);
                 metrics.recordLifecycleFailure(extId);
@@ -291,14 +314,17 @@ public final class CommandSubsystem {
                 continue;
             }
             long nextGeneration = registry.beginReload(extId);
+            componentRegistry.beginReload(extId, nextGeneration);
             managed.gate.beginReload(nextGeneration);
             try {
                 managed.registration.getExtension().onExtensionReload(managed.context);
                 registry.commitReload(extId);
+                componentRegistry.commitReload(extId);
                 managed.gate.finishReload();
                 healthMonitor.recordReloadSuccess(extId);
             } catch (Throwable t) {
                 registry.rollbackReload(extId);
+                componentRegistry.rollbackReload(extId);
                 managed.gate.finishReload();
                 healthMonitor.recordReloadFailureWithRollback(extId);
                 metrics.recordLifecycleFailure(extId);
@@ -375,6 +401,7 @@ public final class CommandSubsystem {
                 shutdownGracePeriodNanos,
                 nanoTimeSource,
                 warnLogger);
+        coordinator.setComponentRegistry(componentRegistry);
 
         return coordinator.shutdown(
                 orderSnapshot,
@@ -389,10 +416,12 @@ public final class CommandSubsystem {
     }
 
     private CoreExtensionContext createExtensionContext(
-            ExtensionDescriptor descriptor, SlashCommandRegistrar registrar) {
+            ExtensionDescriptor descriptor,
+            SlashCommandRegistrar registrar,
+            ComponentRegistrar componentRegistrar) {
         Path extDir = extensionsRootDir.resolve(descriptor.getId());
         Logger extLogger = Logger.getLogger(parentLogger.getName() + "." + descriptor.getId());
-        return new CoreExtensionContext(api, descriptor, extDir, extLogger, registrar);
+        return new CoreExtensionContext(api, descriptor, extDir, extLogger, registrar, componentRegistrar);
     }
 
     private static ThreadFactory daemonFactory(String prefix) {
@@ -532,18 +561,21 @@ public final class CommandSubsystem {
         private final Path dataDirectory;
         private final Logger logger;
         private final SlashCommandRegistrar registrar;
+        private final ComponentRegistrar componentRegistrar;
 
         private CoreExtensionContext(
                 MineBridgeAPI api,
                 ExtensionDescriptor descriptor,
                 Path dataDirectory,
                 Logger logger,
-                SlashCommandRegistrar registrar) {
+                SlashCommandRegistrar registrar,
+                ComponentRegistrar componentRegistrar) {
             this.api = api;
             this.descriptor = descriptor;
             this.dataDirectory = dataDirectory;
             this.logger = logger;
             this.registrar = registrar;
+            this.componentRegistrar = componentRegistrar;
         }
 
         @Override
@@ -573,6 +605,15 @@ public final class CommandSubsystem {
                         "Extension '" + descriptor.getId() + "' did not declare SLASH_COMMANDS capability");
             }
             return registrar;
+        }
+
+        @Override
+        public ComponentRegistrar getComponents() {
+            if (componentRegistrar == null) {
+                throw new IllegalStateException(
+                        "Extension '" + descriptor.getId() + "' did not declare INTERACTIVE_COMPONENTS capability");
+            }
+            return componentRegistrar;
         }
     }
 }

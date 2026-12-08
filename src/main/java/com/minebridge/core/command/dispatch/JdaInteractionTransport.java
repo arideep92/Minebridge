@@ -3,13 +3,21 @@ package com.minebridge.core.command.dispatch;
 import com.minebridge.api.command.CommandChoice;
 import com.minebridge.api.command.CommandReply;
 import com.minebridge.api.command.ResponseVisibility;
+import com.minebridge.api.component.ModalDefinition;
+import com.minebridge.core.command.component.JdaComponentSerializer;
 import net.dv8tion.jda.api.exceptions.ErrorResponseException;
 import net.dv8tion.jda.api.interactions.InteractionHook;
+import net.dv8tion.jda.api.interactions.callbacks.IMessageEditCallback;
+import net.dv8tion.jda.api.interactions.callbacks.IModalCallback;
 import net.dv8tion.jda.api.interactions.callbacks.IReplyCallback;
 import net.dv8tion.jda.api.interactions.commands.Command;
 import net.dv8tion.jda.api.interactions.commands.CommandAutoCompleteInteraction;
+import net.dv8tion.jda.api.interactions.components.ActionRow;
 import net.dv8tion.jda.api.requests.ErrorResponse;
 import net.dv8tion.jda.api.requests.RestAction;
+import net.dv8tion.jda.api.requests.restaction.WebhookMessageCreateAction;
+import net.dv8tion.jda.api.requests.restaction.WebhookMessageEditAction;
+import net.dv8tion.jda.api.requests.restaction.interactions.ReplyCallbackAction;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -24,6 +32,7 @@ public final class JdaInteractionTransport implements InteractionTransport {
     private final IReplyCallback replyCallback;
     private final CommandAutoCompleteInteraction autocompleteCallback;
     private volatile InteractionHook hook;
+    private volatile String extensionId;
 
     public JdaInteractionTransport(IReplyCallback replyCallback) {
         this.replyCallback = Objects.requireNonNull(replyCallback, "replyCallback must not be null");
@@ -38,14 +47,24 @@ public final class JdaInteractionTransport implements InteractionTransport {
     }
 
     @Override
+    public void bindExtensionId(String extensionId) {
+        this.extensionId = extensionId;
+    }
+
+    @Override
     public CompletableFuture<TransportResult> sendInitialReply(
             CommandReply reply, ResponseVisibility visibility) {
         if (replyCallback == null) {
             return CompletableFuture.completedFuture(
                     TransportResult.definitiveError("Not a reply interaction", null));
         }
-        return queueAction(replyCallback.reply(reply.getContent())
-                .setEphemeral(visibility == ResponseVisibility.EPHEMERAL));
+        List<ActionRow> rows = JdaComponentSerializer.toJdaActionRows(extensionId, reply.getComponents());
+        ReplyCallbackAction action = replyCallback.reply(reply.getContent())
+                .setEphemeral(visibility == ResponseVisibility.EPHEMERAL);
+        if (!rows.isEmpty()) {
+            action = action.setComponents(rows);
+        }
+        return queueAction(action);
     }
 
     @Override
@@ -58,13 +77,36 @@ public final class JdaInteractionTransport implements InteractionTransport {
     }
 
     @Override
+    public CompletableFuture<TransportResult> sendDeferEdit() {
+        if (!(replyCallback instanceof IMessageEditCallback editCallback)) {
+            return CompletableFuture.completedFuture(
+                    TransportResult.definitiveError("Not a message component interaction", null));
+        }
+        return queueAction(editCallback.deferEdit());
+    }
+
+    @Override
+    public CompletableFuture<TransportResult> sendShowModal(ModalDefinition modal) {
+        if (!(replyCallback instanceof IModalCallback modalCallback)) {
+            return CompletableFuture.completedFuture(
+                    TransportResult.definitiveError("Interaction does not support modals", null));
+        }
+        return queueAction(modalCallback.replyModal(JdaComponentSerializer.toJdaModal(extensionId, modal)));
+    }
+
+    @Override
     public CompletableFuture<TransportResult> sendEditOriginal(CommandReply reply) {
         InteractionHook activeHook = resolveHook();
         if (activeHook == null) {
             return CompletableFuture.completedFuture(
                     TransportResult.definitiveError("InteractionHook unavailable", null));
         }
-        return queueAction(activeHook.editOriginal(reply.getContent()));
+        List<ActionRow> rows = JdaComponentSerializer.toJdaActionRows(extensionId, reply.getComponents());
+        WebhookMessageEditAction<?> action = activeHook.editOriginal(reply.getContent());
+        if (!rows.isEmpty()) {
+            action = action.setComponents(rows);
+        }
+        return queueAction(action);
     }
 
     @Override
@@ -85,8 +127,13 @@ public final class JdaInteractionTransport implements InteractionTransport {
             return CompletableFuture.completedFuture(
                     TransportResult.definitiveError("InteractionHook unavailable", null));
         }
-        return queueAction(activeHook.sendMessage(reply.getContent())
-                .setEphemeral(visibility == ResponseVisibility.EPHEMERAL));
+        List<ActionRow> rows = JdaComponentSerializer.toJdaActionRows(extensionId, reply.getComponents());
+        WebhookMessageCreateAction<?> action = activeHook.sendMessage(reply.getContent())
+                .setEphemeral(visibility == ResponseVisibility.EPHEMERAL);
+        if (!rows.isEmpty()) {
+            action = action.addComponents(rows);
+        }
+        return queueAction(action);
     }
 
     @Override
