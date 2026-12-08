@@ -51,7 +51,11 @@ public final class CoreAutocompleteResponder implements AutocompleteResponder {
     private void notifyDeliveryFailure(InteractionFailureReason reason) {
         Consumer<InteractionFailureReason> observer = this.deliveryFailureObserver;
         if (observer != null && reason != null) {
-            observer.accept(reason);
+            try {
+                observer.accept(reason);
+            } catch (RuntimeException ignored) {
+                // Metrics/diagnostic observer failures must never destabilize responder completion
+            }
         }
     }
 

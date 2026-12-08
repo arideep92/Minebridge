@@ -181,7 +181,11 @@ public final class InteractionDispatcher {
             }
             ScheduledFuture<?> task = exec.timeoutTask;
             if (task != null) {
-                task.cancel(false);
+                try {
+                    task.cancel(false);
+                } catch (RuntimeException ignored) {
+                    // Best-effort timeout cancellation during shutdown
+                }
             }
             bestEffortCancel(exec.stage);
         }
@@ -548,8 +552,8 @@ public final class InteractionDispatcher {
             if (cf != null) {
                 cf.cancel(false);
             }
-        } catch (UnsupportedOperationException ignored) {
-            // Custom CompletionStage implementations may not support toCompletableFuture()
+        } catch (RuntimeException ignored) {
+            // Custom CompletionStage implementations may not support toCompletableFuture() or cancel()
         }
     }
 

@@ -79,7 +79,11 @@ public final class CoreInteractionResponder implements InteractionResponder {
     private void notifyDeliveryFailure(InteractionFailureReason reason) {
         Consumer<InteractionFailureReason> observer = this.deliveryFailureObserver;
         if (observer != null && reason != null) {
-            observer.accept(reason);
+            try {
+                observer.accept(reason);
+            } catch (RuntimeException ignored) {
+                // Metrics/diagnostic observer failures must never corrupt responder state or queue draining
+            }
         }
     }
 

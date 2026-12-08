@@ -536,6 +536,104 @@ class CommandRoutingAndDispatchTest {
         }
     }
 
+    @Test
+    void detachAndCancelStragglersHandlesRuntimeExceptionsFromStageCancellationSafely() throws Exception {
+        ScheduledExecutorService timeoutExec = Executors.newSingleThreadScheduledExecutor();
+        ExecutorService normalExec = Executors.newCachedThreadPool();
+        try {
+            CommandRouter router = new CommandRouter();
+            CountDownLatch started = new CountDownLatch(1);
+            CountDownLatch taskReturned = new CountDownLatch(1);
+            CompletableFuture<Void> throwingCancelStage = new CompletableFuture<>() {
+                @Override
+                public boolean cancel(boolean mayInterruptIfRunning) {
+                    throw new IllegalStateException("cancel blew up");
+                }
+            };
+            SlashCommandDefinition cmd = SlashCommandDefinition.builder()
+                    .name("throwcancel")
+                    .description("Throw on cancel")
+                    .handler(ctx -> {
+                        started.countDown();
+                        return throwingCancelStage;
+                    })
+                    .build();
+            router.publishSnapshot(Map.of(
+                    ScopeKey.global(), Map.of("throwcancel", CommandRouter.RoutedCommand.from("ext-a", 1L, cmd))));
+
+            Executor latchExec = task -> normalExec.execute(() -> {
+                try {
+                    task.run();
+                } finally {
+                    taskReturned.countDown();
+                }
+            });
+            InteractionDispatcher dispatcher = new InteractionDispatcher(
+                    router,
+                    new InteractionDeduplicator(),
+                    latchExec,
+                    normalExec,
+                    timeoutExec,
+                    10_000_000_000L,
+                    System::nanoTime);
+            ExtensionDispatchGate gate = dispatcher.getOrCreateGate("ext-a");
+            gate.enable(1L);
+
+            FakeTransport transport = new FakeTransport();
+            dispatcher.dispatchSlash(createSlashRequest(901L, "throwcancel", transport, new RecordingEmergency()));
+            assertTrue(started.await(2, TimeUnit.SECONDS));
+            assertTrue(taskReturned.await(2, TimeUnit.SECONDS));
+
+            // Must not throw even when stage.cancel() throws IllegalStateException
+            assertEquals(1, dispatcher.detachAndCancelStragglers());
+            throwingCancelStage.complete(null);
+            assertTrue(gate.awaitDrain(TimeUnit.SECONDS.toNanos(2)));
+            assertEquals(0, gate.getSlashInFlight());
+            assertEquals(0, transport.initialReplyCalls);
+        } finally {
+            timeoutExec.shutdownNow();
+            normalExec.shutdownNow();
+        }
+    }
+
+    @Test
+    void throwingDeliveryFailureObserverDoesNotCorruptResponderStateOrPostAckQueueDrain() {
+        FakeTransport transport = new FakeTransport();
+        CoreInteractionResponder responder = new CoreInteractionResponder(transport, 1_000L, () -> 2_000L);
+        responder.setDeliveryFailureObserver(reason -> {
+            throw new IllegalStateException("observer failure");
+        });
+
+        // Initial defer succeeds
+        responder.deferReply(ResponseVisibility.PUBLIC).toCompletableFuture().join();
+        assertEquals(AcknowledgementState.DEFERRED_PUBLIC, responder.getAcknowledgementState());
+
+        // First edit fails -> observer throws -> caught safely, stage still completes with InteractionDeliveryException
+        transport.holdNextEdit();
+        CompletableFuture<Void> edit1 = responder.editOriginal(CommandReply.text("fail")).toCompletableFuture();
+        CompletableFuture<Void> edit2 = responder.editOriginal(CommandReply.text("recover")).toCompletableFuture();
+        transport.releaseHeldEdit(InteractionTransport.TransportResult.ambiguousFailure("502", null));
+
+        CompletionException ex = assertThrows(CompletionException.class, edit1::join);
+        assertTrue(ex.getCause() instanceof InteractionDeliveryException);
+        // Second queued edit still drained and succeeded!
+        edit2.join();
+        assertEquals(AcknowledgementState.REPLIED, responder.getAcknowledgementState());
+
+        // Autocomplete responder with throwing observer still completes cleanly with InteractionDeliveryException
+        FakeTransport acTransport = new FakeTransport();
+        acTransport.nextAutocompleteResult = InteractionTransport.TransportResult.definitiveError("400", null);
+        CoreAutocompleteResponder acResponder = new CoreAutocompleteResponder(
+                acTransport, CommandOptionType.STRING, 10_000L, () -> 1_000L);
+        acResponder.setDeliveryFailureObserver(reason -> {
+            throw new IllegalStateException("ac observer failure");
+        });
+        CompletionException acEx = assertThrows(CompletionException.class,
+                () -> acResponder.respond(List.of()).toCompletableFuture().join());
+        assertTrue(acEx.getCause() instanceof InteractionDeliveryException);
+        assertEquals(AcknowledgementState.PENDING, acResponder.getAcknowledgementState());
+    }
+
     private static InteractionDispatcher.AutocompleteRequest createAutocompleteRequest(
             long id,
             long receivedNanos,
@@ -636,6 +734,7 @@ class CommandRoutingAndDispatchTest {
         int followupCalls;
         TransportResult nextInitialResult = TransportResult.success();
         TransportResult nextEditResult = TransportResult.success();
+        TransportResult nextAutocompleteResult = TransportResult.success();
         private CompletableFuture<TransportResult> heldEdit;
 
         void holdNextEdit() {
@@ -644,8 +743,9 @@ class CommandRoutingAndDispatchTest {
 
         void releaseHeldEdit(TransportResult result) {
             if (heldEdit != null) {
-                heldEdit.complete(result);
+                CompletableFuture<TransportResult> target = heldEdit;
                 heldEdit = null;
+                target.complete(result);
             }
         }
 
@@ -682,7 +782,7 @@ class CommandRoutingAndDispatchTest {
 
         @Override
         public CompletableFuture<TransportResult> sendAutocompleteChoices(List<CommandChoice> choices) {
-            return CompletableFuture.completedFuture(TransportResult.success());
+            return CompletableFuture.completedFuture(nextAutocompleteResult);
         }
     }
 }
