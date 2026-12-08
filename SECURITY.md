@@ -10,7 +10,8 @@ Security updates are provided for actively maintained releases.
 
 | Version | Support Status |
 |---------|----------------|
-| 1.4.x   | Supported |
+| 1.5.x   | Supported |
+| 1.4.x   | Security fixes only |
 | 1.3.x   | End of life |
 | 1.2.x   | Not guaranteed |
 | 1.1.x   | Not guaranteed |

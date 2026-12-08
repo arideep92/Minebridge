@@ -103,7 +103,7 @@ class CommandSubsystemIntegrationTest {
         List<String> errorLogs = Collections.synchronizedList(new ArrayList<>());
 
         CommandSubsystem subsystem = new CommandSubsystem(
-                "1.4.3",
+                "1.5.0",
                 () -> IntegrationMode.BOT,
                 tempDir.resolve("extensions"),
                 Logger.getLogger("MineBridgeTest"),
@@ -335,7 +335,7 @@ class CommandSubsystemIntegrationTest {
     @Test
     void recordsDeliveryFailuresWithoutMisclassifyingOrDoubleCountingAsHandlerFailures() throws Exception {
         CommandSubsystem subsystem = new CommandSubsystem(
-                "1.4.3",
+                "1.5.0",
                 () -> IntegrationMode.BOT,
                 tempDir.resolve("extensions-delivery"),
                 Logger.getLogger("MineBridgeDeliveryTest"),
@@ -442,7 +442,7 @@ class CommandSubsystemIntegrationTest {
         CountDownLatch globalSynced = new CountDownLatch(1);
         CountDownLatch guildSynced = new CountDownLatch(1);
         CommandSubsystem subsystem = new CommandSubsystem(
-                "1.4.3",
+                "1.5.0",
                 () -> IntegrationMode.BOT,
                 tempDir.resolve("extensions-jda"),
                 Logger.getLogger("MineBridgeJdaWiringTest"),

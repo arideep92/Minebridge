@@ -79,7 +79,7 @@ class ComponentSubsystemIntegrationTest {
     @Test
     void capabilityGatingFullComponentLifecycleDispatchReloadAndShutdown() throws Exception {
         CommandSubsystem subsystem = new CommandSubsystem(
-                "1.4.3",
+                "1.5.0",
                 () -> IntegrationMode.BOT,
                 tempDir.resolve("extensions"),
                 Logger.getLogger("MineBridgeComponentTest"),

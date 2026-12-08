@@ -1,21 +1,23 @@
 Agent.md — MineBridge Engineering & Contributor Guide
 
-Purpose: Authoritative technical reference for engineers and coding agents working on MineBridge (Discord × Minecraft integration plugin, v1.4.3). Audit Reference: See audit-report.md for the complete finding inventory (MB-001–MB-036) and prioritized remediation roadmap.
+Purpose: Authoritative technical reference for engineers and coding agents working on MineBridge (Discord × Minecraft integration plugin, v1.5.0).
 
 1. Project Identity & Toolchain
-Artifact: MineBridge-1.4.3.jar (build/libs/MineBridge-1.4.3.jar)
+Artifact: MineBridge-1.5.0.jar (build/libs/MineBridge-1.5.0.jar)
 Language / JVM Target: Java 21 (build.gradle:34,40)
-Build System: Gradle 8.14.6 (gradle/wrapper/gradle-wrapper.properties)
+Build System: Gradle 8.14.6 (gradle/wrapper/gradle-wrapper.properties) with composite API build includeBuild('../MineBridge API')
 Core Dependencies & Plugins:
 org.spigotmc:spigot-api:1.20.6-R0.1-SNAPSHOT (build.gradle:20)
-net.dv8tion:JDA:5.6.1 excluding opus-java & tink (build.gradle:21-25)
+com.minebridge:minebridge-api:1.0.0 (bundled unrelocated in Core JAR)
+net.dv8tion:JDA:5.6.1 excluding opus-java & tink (build.gradle:22-26)
 Shadow plugin com.gradleup.shadow 8.3.6
 OWASP Dependency-Check plugin 13.0.0
 Plugin Descriptor (src/main/resources/plugin.yml):
-version: 1.4.3, api-version: '1.20'
+version: 1.5.0, api-version: '1.20'
 softdepend: [LuckPerms, Vault, Essentials, Multiverse-Core, PlaceholderAPI]
-ShadowJAR Relocations (build.gradle:52-62):
+ShadowJAR Relocations (build.gradle:53-63):
 Relocated into com.minebridge.libs.*: net.dv8tion, com.fasterxml.jackson, okhttp3, okio, gnu.trove, org.apache.commons.collections4, com.neovisionaries, kotlin, org.jetbrains, org.intellij, org.slf4j.
+SLF4J 2.0.17 Logging Bridge: MineBridgeSlf4jProvider + META-INF/services/org.slf4j.spi.SLF4JServiceProvider (relocated to com.minebridge.libs.slf4j.spi.SLF4JServiceProvider) bridges JDA/SLF4J logs into JavaPlugin#getLogger(). Always verify JAR contents after modifying shadowJar rules.
 2. Build & Verification Commands
 Standard Environments
 bash
@@ -29,7 +31,7 @@ GRADLE_RO_DEP_CACHE=/home/aridro-chatterjee/.gradle/caches \
   /home/aridro-chatterjee/.gradle/wrapper/dists/gradle-8.14.6-bin/aynuqaj6iwevsbr5c5qdwq08s/gradle-8.14.6/bin/gradle \
   -Dorg.gradle.native=false --offline --no-daemon -g /tmp/gradle_home test --rerun-tasks
 Verification Standards
-Never claim tests pass without executing ./gradlew test (or shadowJar test) after the final edit and observing 0 failures and 0 skipped tests (497 tests, 497 passed, 0 failed, 0 skipped on baseline 81b1f3b).
+Never claim tests pass without executing ./gradlew test (or shadowJar test) after the final edit and observing 0 failures and 0 skipped tests (577 tests, 577 passed, 0 failed, 0 skipped on v1.5.0).
 Pay attention to compiler warnings during compileJava / compileTestJava (e.g., deprecation in UpdateChecker.java, rawtypes/unchecked/serial warnings in tests).
 3. Repository & Package Layout
 
@@ -47,7 +49,9 @@ com.minebridge.listener	ChatClassifier, ChatDeduplicator, ChatListener, PaperCha
 com.minebridge.death	DeathCategory, DeathContext, DeathListener, DeathMessageClassifier, DeathMessageFormatter, DeathMessageManager, DeathMessagePolicy, DiscordDeathNotifier	Death event classification, formatting, and Discord dispatch
 com.minebridge.achievement	AdvancementAnnouncementDeduplicator, AdvancementAnnouncementManager, AdvancementAnnouncementPolicy, AdvancementCategory, AdvancementClassifier, AdvancementContext, AdvancementListener, AdvancementMessageFormatter	Advancement/challenge classification, cooldown/dedup, formatting
 com.minebridge.hook	ChatMetadataService, EssentialsHook, HookUtil, LuckPermsHook, MultiverseHook, PlaceholderApiHook, VaultHook	Optional soft-depend integrations for prefixes, vanish, AFK/mute, world aliases, placeholders
-src/main/resources/	config.yml, messages.yml, events.yml, advanced.yml, legacy-config.yml, plugin.yml	Default modular configuration files, legacy migration reference, Bukkit plugin metadata
+com.minebridge.core.command	CommandSubsystem, sync, dispatch, component, resilience	Extension API bootstrap, Discord slash/autocomplete/component routing, schema sync, fault isolation & shutdown
+com.minebridge.logging	MineBridgeSlf4jProvider	Relocated SLF4J 2.x to JUL logger bridge into JavaPlugin#getLogger()
+src/main/resources/	config.yml, messages.yml, events.yml, advanced.yml, legacy-config.yml, plugin.yml, META-INF/services/	Default modular configuration files, legacy migration reference, Bukkit plugin metadata, SLF4J SPI registration
 4. Architecture & Concurrency Rules
 
 Respect strict thread boundaries when modifying listeners, services, or hooks:

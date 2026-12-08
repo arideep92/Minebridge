@@ -1,12 +1,13 @@
 # MineBridge
 
-[![GitHub Repository](https://img.shields.io/badge/GitHub-Aridro%2FMineBridge-blue?logo=github)](https://github.com/Aridro/MineBridge)
+[![GitHub Repository](https://img.shields.io/badge/GitHub-arideep92%2FMinebridge-blue?logo=github)](https://github.com/arideep92/Minebridge)
 [![Modrinth Download](https://img.shields.io/badge/Modrinth-MineBridge-00AF5C?logo=modrinth)](https://modrinth.com/plugin/minebridge)
 
 MineBridge is a lightweight, reliable Minecraft–Discord integration plugin for Spigot and Paper servers. It connects your Minecraft server and Discord community with three distinct integration modes: **Bot Mode**, **Webhook Mode**, and **Hybrid Mode**.
 
-- **Repository**: [https://github.com/Aridro/MineBridge](https://github.com/Aridro/MineBridge)
+- **Repository**: [https://github.com/arideep92/Minebridge](https://github.com/arideep92/Minebridge)
 - **Modrinth Downloads**: [https://modrinth.com/plugin/minebridge](https://modrinth.com/plugin/minebridge)
+- **Documentation**: [docs/](docs/README.md) · [Architecture & Extension API](docs/ARCHITECTURE.md) · [Changelog](CHANGELOG.md)
 
 ---
 
@@ -53,6 +54,11 @@ MineBridge is a lightweight, reliable Minecraft–Discord integration plugin for
   - **Multiverse-Core**: Resolves world names (`{world}`) and custom world aliases (`{world_alias}`) with configurable cross-world chat handling (`GLOBAL`, `PER_WORLD`, `FILTERED`).
   - **PlaceholderAPI (PAPI)**: Safe expansion of server placeholders on configured message and webhook templates. Strict security guarantees: player-generated message content is never evaluated by PlaceholderAPI, preventing placeholder injection attacks.
   - **Zero Mandatory Dependencies**: All integrations are strictly optional soft dependencies. MineBridge remains a 100% standalone plugin with safe reflection adapters, isolated error handling, and zero third-party shading.
+- **Extension API & Discord Interaction Subsystem (`MineBridge-API` `1.0.0`)**:
+  - Exposes `MineBridgeBootstrap` (`onLoad()`) and `MineBridgeAPI` (`onEnable()`) through Bukkit `ServicesManager`.
+  - Supports guild and global Discord slash command sync, autocomplete, 3-second deferral/cancellation guards, and interactive component routing/wire serialization (`CommandSubsystem`).
+- **Native Bukkit/Paper Logging Bridge (`MineBridgeSlf4jProvider`)**:
+  - Bridges relocated SLF4J `2.0.17` calls from JDA and shaded libraries directly to `JavaPlugin#getLogger()`, eliminating `SLF4J(W)` missing-provider messages, `FallbackLogger` stderr printing, and Paper `Nag author(s)` warnings.
 - **Modrinth Update Checker**:
   - Automatically checks for newer published releases on Modrinth once during startup.
   - Delivers semantic version release alerts to the server console and in-game administrators (`minebridge.admin`) without blocking the server thread.
@@ -108,16 +114,16 @@ Player join/leave delivery is controlled by `features.join-leave` in `config.yml
 
 ### Download or Build
 
-1. Download the latest `MineBridge-1.4.3.jar` release from [Modrinth](https://modrinth.com/plugin/minebridge) or [GitHub Releases](https://github.com/arideep92/Minebridge/releases).
+1. Download the latest `MineBridge-1.5.0.jar` release from [Modrinth](https://modrinth.com/plugin/minebridge) or [GitHub Releases](https://github.com/arideep92/Minebridge/releases).
 2. Alternatively, compile from source:
    ```sh
    ./gradlew shadowJar
    ```
-   The shaded JAR will be created at `build/libs/MineBridge-1.4.3.jar`.
+   The shaded JAR will be created at `build/libs/MineBridge-1.5.0.jar`.
 
 ### Installation
 
-1. Place `MineBridge-1.4.3.jar` into your server's `plugins/` directory.
+1. Place `MineBridge-1.5.0.jar` into your server's `plugins/` directory.
 2. Start the server. MineBridge will automatically generate the default `plugins/MineBridge/config.yml` on first boot.
 3. Configure **BOT Mode**, **WEBHOOK Mode**, or **HYBRID Mode** as described in the guides below.
 4. Execute `/minebridge reload` (or `/mb reload`) in-game or from console to apply the configuration.
@@ -354,7 +360,7 @@ The following message categories are strictly excluded from Discord synchronizat
 
 ## Modular Configuration Architecture
 
-MineBridge v1.4.3 organizes settings into **four distinct, modular YAML configuration files**, providing a beginner-friendly setup for new servers while offering comprehensive advanced customization:
+MineBridge v1.5.0 organizes settings into **four distinct, modular YAML configuration files**, providing a beginner-friendly setup for new servers while offering comprehensive advanced customization:
 
 ```
 plugins/MineBridge/
@@ -525,6 +531,17 @@ MineBridge provides a unified administrative and player command interface under 
 - **PlaceholderAPI placeholders not expanding**:
   - Ensure PlaceholderAPI is installed and the relevant PAPI expansion is downloaded (e.g. `/papi ecloud download Server`).
   - Remember that PlaceholderAPI expansion applies to configuration templates, not directly to player chat text (by security design).
+
+---
+
+## Documentation
+
+- [Documentation Index](docs/README.md)
+- [Architecture & Extension API](docs/ARCHITECTURE.md)
+- [Engineering & Contributor Guide](docs/AGENT.md)
+- [Release Notes Archive](docs/release-notes/)
+- [Changelog](CHANGELOG.md)
+- [Security Policy](SECURITY.md)
 
 ---
 

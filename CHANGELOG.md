@@ -5,6 +5,35 @@ versioning: breaking configuration or command changes require a major release;
 backward-compatible features use a minor release; compatible fixes use a patch
 release.
 
+## [1.5.0] - 2026-12-08
+
+### Added
+
+- **MineBridge Extension API & Bootstrap Integration (`MineBridgePlugin`, `CommandSubsystem`, `build.gradle`, `settings.gradle`)**:
+  - Added composite build integration (`includeBuild('../MineBridge API')`) and bundled `com.minebridge:minebridge-api:1.0.0` unrelocated inside `MineBridge-1.5.0.jar`.
+  - Registered `MineBridgeBootstrap` during `MineBridgePlugin.onLoad()` and `MineBridgeAPI` during `MineBridgePlugin.onEnable()` via Bukkit `ServicesManager`, with clean unregistration and worker shutdown in `onDisable()`.
+- **Discord Slash Command, Autocomplete & Component Routing Subsystem (`com.minebridge.core.command.*`)**:
+  - **Command Synchronization (`sync`)**: Added `CoreCommandRegistry`, `ScopeSyncCoordinator`, `JdaCommandSyncAdapter`, `DiscordCommandSyncAdapter`, `SchemaSnapshot`, `ScopeKey`, `SyncOutcome`, and `SyncRetryScheduler` for guild and global command sync with deduplicated retry scheduling.
+  - **Interaction Routing & Dispatch (`dispatch`)**: Added `DiscordInteractionListener`, `InteractionDispatcher`, `CommandRouter`, `CoreInteractionResponder`, `CoreAutocompleteResponder`, `InteractionContextMapper`, `InteractionDeduplicator`, `ExtensionDispatchGate`, `InteractionTransport`, and `JdaInteractionTransport`.
+  - **Interactive Component Support (`component`)**: Added `CoreComponentRegistry`, `ComponentRouter`, `ComponentWireIdCodec`, and `JdaComponentSerializer` for Discord button, select-menu, and modal routing and wire serialization.
+  - **Fault Isolation & Resilience (`resilience`)**: Added `ExtensionHealthMonitor`, `CoreMetricsRecorder`, `CoreShutdownCoordinator`, `DiscordRecoveryListener`, and `DiagnosticContext`.
+- **SLF4J 2.x → JUL Logging Bridge (`MineBridgeSlf4jProvider`, `META-INF/services/org.slf4j.spi.SLF4JServiceProvider`)**:
+  - Implemented in-repo `SLF4JServiceProvider` relocated alongside SLF4J into `com.minebridge.libs.slf4j`, bridging JDA and shaded dependency logs cleanly to `JavaPlugin#getLogger()` (`java.util.logging.Logger`) with `{}` placeholder formatting, `Throwable` propagation, JUL level filtering, recursion protection, and safe fallback logging.
+- **Documentation Directory (`docs/`)**:
+  - Added `docs/` index (`docs/README.md`), `docs/ARCHITECTURE.md`, and `docs/release-notes/RELEASE_NOTES_1.5.0.md`, and consolidated `AGENT.md` (`docs/AGENT.md`) and historical `RELEASE_NOTES_*.md` files (`docs/release-notes/`).
+
+### Fixed
+
+- **Paper / JDA Logging Warnings (`MineBridgeSlf4jProvider`, `MineBridgePlugin`)**:
+  - Eliminated `SLF4J(W): No SLF4J providers were found.`, `FallbackLogger` `System.err` output, and Paper `Nag author(s)` warnings by wiring a relocated `SLF4JServiceProvider` into `JavaPlugin#getLogger()` during `onLoad()` / `onEnable()` and clearing it safely on `onDisable()`.
+- **Interaction Cancellation, Delivery & Gateway Recovery (`DiscordService`, `LifecycleManager`, `com.minebridge.core.command.*`)**:
+  - Hardened interaction cancellation and delivery failure handling across `CoreInteractionResponder`, `InteractionDispatcher`, and `JdaInteractionTransport`, and wired `DiscordService` / `LifecycleManager` gateway ready & recovery hooks into `CommandSubsystem`.
+
+### Changed
+
+- **Release Version Alignment (`1.5.0`)**:
+  - Updated build version, `plugin.yml`, modular YAML configuration headers, `StartupBanner` / `UpdateChecker` fallback versions, and documentation (`README.md`, `SECURITY.md`, `docs/`) to `v1.5.0`.
+
 ## [1.4.3] - 2026-12-06
 
 ### Added
