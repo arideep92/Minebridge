@@ -1,0 +1,148 @@
+package com.minebridge.core.command.dispatch;
+
+import com.minebridge.api.command.CommandChoice;
+import com.minebridge.api.command.CommandReply;
+import com.minebridge.api.command.ResponseVisibility;
+import net.dv8tion.jda.api.exceptions.ErrorResponseException;
+import net.dv8tion.jda.api.interactions.InteractionHook;
+import net.dv8tion.jda.api.interactions.callbacks.IReplyCallback;
+import net.dv8tion.jda.api.interactions.commands.Command;
+import net.dv8tion.jda.api.interactions.commands.CommandAutoCompleteInteraction;
+import net.dv8tion.jda.api.requests.ErrorResponse;
+import net.dv8tion.jda.api.requests.RestAction;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+
+/**
+ * Non-blocking JDA {@link InteractionTransport} using {@code RestAction#queue}.
+ */
+public final class JdaInteractionTransport implements InteractionTransport {
+
+    private final IReplyCallback replyCallback;
+    private final CommandAutoCompleteInteraction autocompleteCallback;
+    private volatile InteractionHook hook;
+
+    public JdaInteractionTransport(IReplyCallback replyCallback) {
+        this.replyCallback = Objects.requireNonNull(replyCallback, "replyCallback must not be null");
+        this.autocompleteCallback = null;
+        this.hook = replyCallback.getHook();
+    }
+
+    public JdaInteractionTransport(CommandAutoCompleteInteraction autocompleteCallback) {
+        this.replyCallback = null;
+        this.autocompleteCallback = Objects.requireNonNull(
+                autocompleteCallback, "autocompleteCallback must not be null");
+    }
+
+    @Override
+    public CompletableFuture<TransportResult> sendInitialReply(
+            CommandReply reply, ResponseVisibility visibility) {
+        if (replyCallback == null) {
+            return CompletableFuture.completedFuture(
+                    TransportResult.definitiveError("Not a reply interaction", null));
+        }
+        return queueAction(replyCallback.reply(reply.getContent())
+                .setEphemeral(visibility == ResponseVisibility.EPHEMERAL));
+    }
+
+    @Override
+    public CompletableFuture<TransportResult> sendDeferReply(ResponseVisibility visibility) {
+        if (replyCallback == null) {
+            return CompletableFuture.completedFuture(
+                    TransportResult.definitiveError("Not a reply interaction", null));
+        }
+        return queueAction(replyCallback.deferReply(visibility == ResponseVisibility.EPHEMERAL));
+    }
+
+    @Override
+    public CompletableFuture<TransportResult> sendEditOriginal(CommandReply reply) {
+        InteractionHook activeHook = resolveHook();
+        if (activeHook == null) {
+            return CompletableFuture.completedFuture(
+                    TransportResult.definitiveError("InteractionHook unavailable", null));
+        }
+        return queueAction(activeHook.editOriginal(reply.getContent()));
+    }
+
+    @Override
+    public CompletableFuture<TransportResult> sendDeleteOriginal() {
+        InteractionHook activeHook = resolveHook();
+        if (activeHook == null) {
+            return CompletableFuture.completedFuture(
+                    TransportResult.definitiveError("InteractionHook unavailable", null));
+        }
+        return queueAction(activeHook.deleteOriginal());
+    }
+
+    @Override
+    public CompletableFuture<TransportResult> sendFollowup(
+            CommandReply reply, ResponseVisibility visibility) {
+        InteractionHook activeHook = resolveHook();
+        if (activeHook == null) {
+            return CompletableFuture.completedFuture(
+                    TransportResult.definitiveError("InteractionHook unavailable", null));
+        }
+        return queueAction(activeHook.sendMessage(reply.getContent())
+                .setEphemeral(visibility == ResponseVisibility.EPHEMERAL));
+    }
+
+    @Override
+    public CompletableFuture<TransportResult> sendAutocompleteChoices(List<CommandChoice> choices) {
+        if (autocompleteCallback == null) {
+            return CompletableFuture.completedFuture(
+                    TransportResult.definitiveError("Not an autocomplete interaction", null));
+        }
+        List<Command.Choice> jdaChoices = new ArrayList<>(choices.size());
+        for (CommandChoice choice : choices) {
+            jdaChoices.add(switch (choice) {
+                case CommandChoice.StringChoice sc -> new Command.Choice(sc.name(), sc.value());
+                case CommandChoice.IntegerChoice ic -> new Command.Choice(ic.name(), ic.value());
+                case CommandChoice.NumberChoice nc -> new Command.Choice(nc.name(), nc.value());
+            });
+        }
+        return queueAction(autocompleteCallback.replyChoices(jdaChoices));
+    }
+
+    private InteractionHook resolveHook() {
+        if (hook == null && replyCallback != null) {
+            hook = replyCallback.getHook();
+        }
+        return hook;
+    }
+
+    private static CompletableFuture<TransportResult> queueAction(RestAction<?> action) {
+        CompletableFuture<TransportResult> future = new CompletableFuture<>();
+        action.queue(
+                ignored -> future.complete(TransportResult.success()),
+                error -> future.complete(classifyError(error)));
+        return future;
+    }
+
+    static TransportResult classifyError(Throwable error) {
+        if (error instanceof ErrorResponseException ere) {
+            int code = ere.getErrorCode();
+            int httpCode = ere.getResponse() != null ? ere.getResponse().code : -1;
+            if (code == ErrorResponse.UNKNOWN_MESSAGE.getCode()) {
+                return TransportResult.unknownMessage(
+                        "Discord 10008 Unknown Message: " + ere.getMeaning(), ere);
+            }
+            if (code == ErrorResponse.UNKNOWN_INTERACTION.getCode()) {
+                return TransportResult.unknownInteraction(
+                        "Discord 10062 Unknown Interaction: " + ere.getMeaning(), ere);
+            }
+            if (httpCode >= 400 && httpCode < 500) {
+                return TransportResult.definitiveError(
+                        "Discord API error (HTTP " + httpCode + ", code " + code + "): " + ere.getMeaning(),
+                        ere);
+            }
+            return TransportResult.ambiguousFailure(
+                    "Discord server error (HTTP " + httpCode + ", code " + code + "): " + ere.getMeaning(),
+                    ere);
+        }
+        return TransportResult.ambiguousFailure(
+                "Transport failure: " + (error != null ? error.getMessage() : "unknown"), error);
+    }
+}
