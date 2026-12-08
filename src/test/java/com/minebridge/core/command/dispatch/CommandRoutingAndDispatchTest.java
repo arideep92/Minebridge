@@ -27,6 +27,7 @@ import com.minebridge.api.command.SubcommandDefinition;
 import com.minebridge.api.command.SubcommandGroupDefinition;
 import com.minebridge.api.command.TokenState;
 import com.minebridge.core.command.sync.ScopeKey;
+import net.dv8tion.jda.api.interactions.commands.OptionType;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -43,6 +44,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -291,11 +293,19 @@ class CommandRoutingAndDispatchTest {
 
             // 2) Timeout fires while slowStage is still running -> fallback sent, permit STILL held until slowStage completes!
             CountDownLatch timeoutObserved = new CountDownLatch(1);
+            CountDownLatch handlerTaskFinished = new CountDownLatch(1);
+            Executor latchExec = command -> normalExec.execute(() -> {
+                try {
+                    command.run();
+                } finally {
+                    handlerTaskFinished.countDown();
+                }
+            });
             InteractionDispatcher timeoutDispatcher = new InteractionDispatcher(
                     router,
                     new InteractionDeduplicator(),
-                    normalExec,
-                    normalExec,
+                    latchExec,
+                    latchExec,
                     timeoutExec,
                     40_000_000L,
                     System::nanoTime);
@@ -312,20 +322,263 @@ class CommandRoutingAndDispatchTest {
             timeoutDispatcher.dispatchSlash(createSlashRequest(102L, "slow", transport2, new RecordingEmergency()));
 
             assertTrue(timeoutObserved.await(2, TimeUnit.SECONDS));
+            assertTrue(handlerTaskFinished.await(2, TimeUnit.SECONDS));
             assertEquals(1, gate2.getSlashInFlight()); // Permit NOT released on timeout!
             assertEquals(1, transport2.initialReplyCalls); // Ephemeral timeout fallback sent
 
             slowStage.complete(null);
-            // Wait briefly for whenComplete callback
-            long deadline = System.nanoTime() + 2_000_000_000L;
-            while (gate2.getSlashInFlight() > 0 && System.nanoTime() < deadline) {
-                Thread.onSpinWait();
-            }
+            assertTrue(gate2.awaitDrain(TimeUnit.SECONDS.toNanos(2)));
             assertEquals(0, gate2.getSlashInFlight());
         } finally {
             timeoutExec.shutdownNow();
             normalExec.shutdownNow();
         }
+    }
+
+    @Test
+    void mapsOutOfRangeIntegerAutocompleteSafelyWithoutThrowing() {
+        Optional<FocusedOptionValue> maxSafe = InteractionContextMapper.tryMapFocusedOption(
+                "amount", OptionType.INTEGER, "9007199254740991");
+        assertTrue(maxSafe.isPresent());
+        assertEquals(9_007_199_254_740_991L,
+                ((FocusedOptionValue.IntegerFocusedValue) maxSafe.get()).value());
+
+        Optional<FocusedOptionValue> minSafe = InteractionContextMapper.tryMapFocusedOption(
+                "amount", OptionType.INTEGER, "-9007199254740991");
+        assertTrue(minSafe.isPresent());
+        assertEquals(-9_007_199_254_740_991L,
+                ((FocusedOptionValue.IntegerFocusedValue) minSafe.get()).value());
+
+        assertTrue(InteractionContextMapper.tryMapFocusedOption(
+                "amount", OptionType.INTEGER, "9007199254740992").isEmpty());
+        assertTrue(InteractionContextMapper.tryMapFocusedOption(
+                "amount", OptionType.INTEGER, "-9007199254740992").isEmpty());
+        assertTrue(InteractionContextMapper.tryMapFocusedOption(
+                "amount", OptionType.INTEGER, Long.toString(Long.MAX_VALUE)).isEmpty());
+        assertTrue(InteractionContextMapper.tryMapFocusedOption(
+                "amount", OptionType.INTEGER, Long.toString(Long.MIN_VALUE)).isEmpty());
+        assertTrue(InteractionContextMapper.tryMapFocusedOption(
+                "amount", OptionType.INTEGER, "not-a-number").isEmpty());
+        assertTrue(InteractionContextMapper.tryMapFocusedOption(
+                "amount", OptionType.NUMBER, "NaN").isEmpty());
+        assertTrue(InteractionContextMapper.tryMapFocusedOption(
+                "amount", OptionType.INTEGER, "").isPresent());
+    }
+
+    @Test
+    void enforcesAutocompleteAbsoluteDeadlineWith500MsSafetyMarginFromReceivedNanos() {
+        AtomicLong clock = new AtomicLong(1_000_000_000L);
+        long receivedNanos = clock.get();
+        long expectedDeadlineNanos = receivedNanos
+                + (InteractionDispatcher.SLASH_ACK_DEADLINE_NANOS
+                - InteractionDispatcher.AUTOCOMPLETE_SAFETY_MARGIN_NANOS);
+        assertEquals(receivedNanos + 2_500_000_000L, expectedDeadlineNanos);
+
+        CommandRouter router = new CommandRouter();
+        AtomicInteger handlerCalls = new AtomicInteger();
+        AutocompleteHandler acHandler = ctx -> {
+            handlerCalls.incrementAndGet();
+            return ctx.getResponder().respond(List.of(CommandChoice.ofString("One", "1")));
+        };
+        SlashCommandDefinition cmd = SlashCommandDefinition.builder()
+                .name("give")
+                .description("Give")
+                .options(List.of(CommandOption.builder()
+                        .type(CommandOptionType.STRING)
+                        .name("item")
+                        .description("Item")
+                        .autocomplete(true)
+                        .autocompleteHandler(acHandler)
+                        .build()))
+                .handler(ctx -> CompletableFuture.completedFuture(null))
+                .build();
+        router.publishSnapshot(Map.of(
+                ScopeKey.global(), Map.of("give", CommandRouter.RoutedCommand.from("ext-a", 1L, cmd))));
+
+        ScheduledExecutorService timeoutExec = Executors.newSingleThreadScheduledExecutor();
+        try {
+            InteractionDispatcher dispatcher = new InteractionDispatcher(
+                    router,
+                    new InteractionDeduplicator(),
+                    Runnable::run,
+                    Runnable::run,
+                    timeoutExec,
+                    InteractionDispatcher.DEFAULT_SLASH_TIMEOUT_NANOS,
+                    clock::get);
+            ExtensionDispatchGate gate = dispatcher.getOrCreateGate("ext-a");
+            gate.enable(1L);
+
+            // 1ns before the 2.5s safety-margin deadline -> admitted and responds
+            clock.set(receivedNanos + 2_499_999_999L);
+            FakeTransport okTransport = new FakeTransport();
+            RecordingEmergency okEmergency = new RecordingEmergency();
+            dispatcher.dispatchAutocomplete(createAutocompleteRequest(
+                    501L, receivedNanos, expectedDeadlineNanos, clock, okTransport, okEmergency));
+            assertEquals(1, handlerCalls.get());
+            assertEquals(0, okEmergency.emptyAutocompleteCount);
+
+            // At exact 2.5s safety-margin deadline -> rejected before handler runs and responder refuses late send
+            clock.set(receivedNanos + 2_500_000_000L);
+            FakeTransport lateTransport = new FakeTransport();
+            RecordingEmergency lateEmergency = new RecordingEmergency();
+            InteractionDispatcher.AutocompleteRequest lateReq = createAutocompleteRequest(
+                    502L, receivedNanos, expectedDeadlineNanos, clock, lateTransport, lateEmergency);
+            assertEquals(AckDeadlineState.DEADLINE_ELAPSED, lateReq.context().getResponder().getAckDeadlineState());
+            assertThrows(IllegalStateException.class,
+                    () -> lateReq.context().getResponder().respond(List.of()));
+            dispatcher.dispatchAutocomplete(lateReq);
+            assertEquals(1, handlerCalls.get());
+            assertEquals(0, lateEmergency.emptyAutocompleteCount);
+        } finally {
+            timeoutExec.shutdownNow();
+        }
+    }
+
+    @Test
+    void detachAndCancelStragglersCancelsFuturesDetachesObservationAndAllowsLatePermitRelease() throws Exception {
+        ScheduledExecutorService timeoutExec = Executors.newSingleThreadScheduledExecutor();
+        ExecutorService normalExec = Executors.newCachedThreadPool();
+        try {
+            CommandRouter router = new CommandRouter();
+            AtomicBoolean cancelled = new AtomicBoolean(false);
+            CountDownLatch slowStarted = new CountDownLatch(1);
+            CompletableFuture<Void> slowStage = new CompletableFuture<>() {
+                @Override
+                public boolean cancel(boolean mayInterruptIfRunning) {
+                    cancelled.set(true);
+                    return false; // Simulate handler ignoring cancellation until later completion
+                }
+            };
+            SlashCommandDefinition fastCmd = SlashCommandDefinition.builder()
+                    .name("fast")
+                    .description("Fast")
+                    .handler(ctx -> ctx.getResponder().reply(
+                            CommandReply.text("fast-ok"), ResponseVisibility.PUBLIC).thenApply(v -> null))
+                    .build();
+            SlashCommandDefinition slowCmd = SlashCommandDefinition.builder()
+                    .name("slow")
+                    .description("Slow")
+                    .handler(ctx -> {
+                        slowStarted.countDown();
+                        return slowStage;
+                    })
+                    .build();
+            router.publishSnapshot(Map.of(
+                    ScopeKey.global(), Map.of(
+                            "fast", CommandRouter.RoutedCommand.from("ext-a", 1L, fastCmd),
+                            "slow", CommandRouter.RoutedCommand.from("ext-a", 1L, slowCmd))));
+
+            AtomicInteger successCount = new AtomicInteger();
+            AtomicInteger failureCount = new AtomicInteger();
+            AtomicInteger timeoutCount = new AtomicInteger();
+            CountDownLatch fastDone = new CountDownLatch(1);
+            CountDownLatch slowTaskReturned = new CountDownLatch(2);
+            Executor slowLatchExec = task -> normalExec.execute(() -> {
+                try {
+                    task.run();
+                } finally {
+                    slowTaskReturned.countDown();
+                }
+            });
+            InteractionDispatcher dispatcher = new InteractionDispatcher(
+                    router,
+                    new InteractionDeduplicator(),
+                    slowLatchExec,
+                    normalExec,
+                    timeoutExec,
+                    10_000_000_000L,
+                    System::nanoTime);
+            dispatcher.setObserver(new InteractionDispatcher.DispatchObserver() {
+                @Override public void onHandlerSuccess(String extId, boolean ac, long d) {
+                    successCount.incrementAndGet();
+                    fastDone.countDown();
+                }
+                @Override public void onHandlerFailure(String extId, boolean ac, Throwable e, long d) {
+                    failureCount.incrementAndGet();
+                }
+                @Override public void onHandlerTimeout(String extId, boolean ac, long d) {
+                    timeoutCount.incrementAndGet();
+                }
+            });
+            ExtensionDispatchGate gate = dispatcher.getOrCreateGate("ext-a");
+            gate.enable(1L);
+
+            // Normal completed handler is unaffected
+            FakeTransport fastTransport = new FakeTransport();
+            dispatcher.dispatchSlash(createSlashRequest(801L, "fast", fastTransport, new RecordingEmergency()));
+            assertTrue(fastDone.await(2, TimeUnit.SECONDS));
+            assertEquals(1, successCount.get());
+            assertEquals(1, fastTransport.initialReplyCalls);
+
+            // Start straggler, then detach in Step 5
+            FakeTransport slowTransport = new FakeTransport();
+            dispatcher.dispatchSlash(createSlashRequest(802L, "slow", slowTransport, new RecordingEmergency()));
+            assertTrue(slowStarted.await(2, TimeUnit.SECONDS));
+            assertTrue(slowTaskReturned.await(2, TimeUnit.SECONDS));
+
+            int detached = dispatcher.detachAndCancelStragglers();
+            assertEquals(1, detached);
+            assertTrue(cancelled.get());
+            assertEquals(1, gate.getSlashInFlight());
+
+            // Late completion after detachment must NOT trigger fallback reply or observer callbacks,
+            // and MUST safely release the permit.
+            slowStage.complete(null);
+            assertTrue(gate.awaitDrain(TimeUnit.SECONDS.toNanos(2)));
+            assertEquals(0, gate.getSlashInFlight());
+            assertEquals(0, slowTransport.initialReplyCalls);
+            assertEquals(1, successCount.get());
+            assertEquals(0, failureCount.get());
+            assertEquals(0, timeoutCount.get());
+        } finally {
+            timeoutExec.shutdownNow();
+            normalExec.shutdownNow();
+        }
+    }
+
+    private static InteractionDispatcher.AutocompleteRequest createAutocompleteRequest(
+            long id,
+            long receivedNanos,
+            long ackDeadlineNanos,
+            AtomicLong clock,
+            InteractionTransport transport,
+            InteractionDispatcher.EmergencyResponder emergency) {
+        CoreAutocompleteResponder responder = new CoreAutocompleteResponder(
+                transport, CommandOptionType.STRING, ackDeadlineNanos, clock::get);
+        DiscordUser user = new DiscordUser(1L, "steve", Optional.empty(), false);
+        AutocompleteContext ctx = new AutocompleteContext() {
+            @Override public long getInteractionId() { return id; }
+            @Override public String getCommandName() { return "give"; }
+            @Override public Optional<String> getSubcommandGroup() { return Optional.empty(); }
+            @Override public Optional<String> getSubcommandName() { return Optional.empty(); }
+            @Override public CommandScope getScope() { return CommandScope.global(); }
+            @Override public Optional<com.minebridge.api.command.IntegrationType> getIntegrationType() { return Optional.empty(); }
+            @Override public Optional<com.minebridge.api.command.InteractionContext> getInteractionContext() { return Optional.empty(); }
+            @Override public InteractionActor getActor() { return new InteractionActor(user, Optional.empty()); }
+            @Override public Optional<DiscordGuild> getGuild() { return Optional.empty(); }
+            @Override public Optional<com.minebridge.api.command.DiscordChannel> getChannel() { return Optional.empty(); }
+            @Override public String getInteractionLocaleTag() { return "en-US"; }
+            @Override public Optional<DiscordLocale> getInteractionLocale() { return Optional.of(DiscordLocale.ENGLISH_US); }
+            @Override public Optional<String> getGuildLocaleTag() { return Optional.empty(); }
+            @Override public Optional<DiscordLocale> getGuildLocale() { return Optional.empty(); }
+            @Override public Instant getCreatedAt() { return Instant.EPOCH; }
+            @Override public AutocompleteResponder getResponder() { return responder; }
+            @Override public FocusedOptionValue getFocusedOption() {
+                return new FocusedOptionValue.StringFocusedValue("item", "di");
+            }
+            @Override public Map<String, CommandOptionValue> getEnteredOptions() { return Map.of(); }
+        };
+        return new InteractionDispatcher.AutocompleteRequest() {
+            @Override public long interactionId() { return id; }
+            @Override public ScopeKey scopeKey() { return ScopeKey.global(); }
+            @Override public String commandName() { return "give"; }
+            @Override public String subcommandGroup() { return null; }
+            @Override public String subcommandName() { return null; }
+            @Override public String focusedOptionName() { return "item"; }
+            @Override public long receivedNanos() { return receivedNanos; }
+            @Override public AutocompleteContext context() { return ctx; }
+            @Override public InteractionDispatcher.EmergencyResponder emergencyResponder() { return emergency; }
+        };
     }
 
     private static InteractionDispatcher.SlashRequest createSlashRequest(

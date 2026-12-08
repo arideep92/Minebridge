@@ -3,6 +3,7 @@ package com.minebridge.lifecycle;
 import com.minebridge.MineBridgePlugin;
 import com.minebridge.command.MineBridgeStatus;
 import com.minebridge.config.ConfigManager;
+import com.minebridge.core.command.CommandSubsystem;
 import com.minebridge.discord.DiscordEventNotifier;
 import com.minebridge.discord.DiscordService;
 import com.minebridge.discord.IntegrationMode;
@@ -44,6 +45,7 @@ public final class LifecycleManager {
     private volatile WebhookService webhookService;
     private volatile DiscordEventNotifier eventNotifier;
     private volatile ChatListener chatListener;
+    private volatile CommandSubsystem commandSubsystem;
 
     public LifecycleManager(
             ConfigManager configManager,
@@ -247,6 +249,22 @@ public final class LifecycleManager {
         this.infoLogger = infoLogger != null ? infoLogger : msg -> {};
     }
 
+    public void setCommandSubsystem(CommandSubsystem commandSubsystem) {
+        this.commandSubsystem = commandSubsystem;
+        DiscordService currentDiscord = this.discordService;
+        if (currentDiscord != null) {
+            currentDiscord.setCommandSubsystem(commandSubsystem);
+        }
+    }
+
+    private DiscordService createDiscordService() {
+        DiscordService service = discordServiceFactory.apply(configManager);
+        if (service != null && commandSubsystem != null) {
+            service.setCommandSubsystem(commandSubsystem);
+        }
+        return service;
+    }
+
     public synchronized void start() {
         if (stopping.get()) {
             return;
@@ -275,7 +293,7 @@ public final class LifecycleManager {
                 infoLogger.accept("MineBridge started in WEBHOOK mode.");
             } else if (initial.settings().mode() == IntegrationMode.HYBRID) {
                 webhookService = webhookServiceFactory.apply(configManager);
-                discordService = discordServiceFactory.apply(configManager);
+                discordService = createDiscordService();
                 final DiscordService targetDiscord = discordService;
                 ensureListenersInitialized();
                 webhookService.start();
@@ -289,7 +307,7 @@ public final class LifecycleManager {
                 botSchedulerStarter.run();
                 infoLogger.accept("MineBridge started in HYBRID mode.");
             } else {
-                discordService = discordServiceFactory.apply(configManager);
+                discordService = createDiscordService();
                 final DiscordService targetDiscord = discordService;
                 webhookService = null;
                 ensureListenersInitialized();
@@ -312,10 +330,10 @@ public final class LifecycleManager {
             } else if (mode == IntegrationMode.HYBRID) {
                 webhookService = webhookServiceFactory.apply(configManager);
                 webhookService.markConfigurationInvalid();
-                discordService = discordServiceFactory.apply(configManager);
+                discordService = createDiscordService();
                 discordService.markConfigurationInvalid();
             } else {
-                discordService = discordServiceFactory.apply(configManager);
+                discordService = createDiscordService();
                 discordService.markConfigurationInvalid();
             }
             ensureListenersInitialized();
@@ -379,6 +397,9 @@ public final class LifecycleManager {
 
         IntegrationMode currentMode = resolveCurrentMode();
         IntegrationMode targetMode = candidate.settings().mode();
+        if (commandSubsystem != null) {
+            commandSubsystem.reloadExtensions();
+        }
 
         if (currentMode == IntegrationMode.BOT && targetMode == IntegrationMode.BOT) {
             botSchedulerStarter.run();
@@ -503,7 +524,7 @@ public final class LifecycleManager {
     }
 
     private DiscordService startNewDiscord(WebhookService activeWebhook) {
-        discordService = discordServiceFactory.apply(configManager);
+        discordService = createDiscordService();
         DiscordService targetDiscord = discordService;
         updateListeners(targetDiscord, activeWebhook);
         return targetDiscord;
@@ -592,9 +613,10 @@ public final class LifecycleManager {
 
         botSchedulerCanceler.run();
 
-        if (discordService != null) {
-            discordService.stop();
-            discordService = null;
+        if (commandSubsystem != null) {
+            commandSubsystem.shutdown(this::stopDiscord);
+        } else {
+            stopDiscord();
         }
         if (webhookService != null) {
             webhookService.stop();

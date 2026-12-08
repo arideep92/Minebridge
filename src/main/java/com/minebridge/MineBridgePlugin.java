@@ -4,7 +4,10 @@ import com.minebridge.command.MineBridgeCommand;
 import com.minebridge.command.MineBridgeStatus;
 import com.minebridge.achievement.AdvancementAnnouncementManager;
 import com.minebridge.achievement.AdvancementListener;
+import com.minebridge.api.MineBridgeAPI;
+import com.minebridge.api.extension.MineBridgeBootstrap;
 import com.minebridge.config.ConfigManager;
+import com.minebridge.core.command.CommandSubsystem;
 import com.minebridge.death.DeathListener;
 import com.minebridge.death.DeathMessageManager;
 import com.minebridge.discord.DiscordEventNotifier;
@@ -14,6 +17,7 @@ import com.minebridge.discord.WebhookService;
 import com.minebridge.hook.ChatMetadataService;
 import com.minebridge.hook.LuckPermsHook;
 import com.minebridge.lifecycle.LifecycleManager;
+import com.minebridge.logging.MineBridgeSlf4jProvider;
 import com.minebridge.listener.ChatListener;
 import com.minebridge.listener.PaperChatBridge;
 import com.minebridge.listener.PlayerEventListener;
@@ -21,6 +25,7 @@ import com.minebridge.branding.StartupBanner;
 import com.minebridge.update.UpdateChecker;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.plugin.IllegalPluginAccessException;
+import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -35,11 +40,46 @@ public final class MineBridgePlugin extends JavaPlugin {
     private ChatMetadataService chatMetadataService;
     private LuckPermsHook luckPermsHook;
     private LifecycleManager lifecycleManager;
+    private CommandSubsystem commandSubsystem;
     private UpdateChecker updateChecker;
     private BukkitTask outgoingTask;
 
     @Override
+    public void onLoad() {
+        MineBridgeSlf4jProvider.setDelegateLogger(getLogger());
+        ensureCommandSubsystemInitialized();
+        if (getServer() != null && getServer().getServicesManager() != null) {
+            getServer().getServicesManager().register(
+                    MineBridgeBootstrap.class,
+                    commandSubsystem.getBootstrap(),
+                    this,
+                    ServicePriority.Normal);
+        }
+    }
+
+    private CommandSubsystem ensureCommandSubsystemInitialized() {
+        if (commandSubsystem == null) {
+            commandSubsystem = new CommandSubsystem(
+                    getDescription().getVersion(),
+                    () -> {
+                        ConfigManager.Settings s = configManager != null ? configManager.currentSettings() : null;
+                        com.minebridge.discord.IntegrationMode mode = s != null && s.mode() != null
+                                ? s.mode()
+                                : (configManager != null ? configManager.mode() : com.minebridge.discord.IntegrationMode.BOT);
+                        return com.minebridge.api.IntegrationMode.valueOf(mode.name());
+                    },
+                    getDataFolder().toPath().resolve("extensions"),
+                    getLogger(),
+                    msg -> getLogger().info(msg),
+                    msg -> getLogger().warning(msg),
+                    msg -> getLogger().severe(msg));
+        }
+        return commandSubsystem;
+    }
+
+    @Override
     public void onEnable() {
+        MineBridgeSlf4jProvider.setDelegateLogger(getLogger());
         saveDefaultConfig();
 
         configManager = new ConfigManager(this);
@@ -120,7 +160,17 @@ public final class MineBridgePlugin extends JavaPlugin {
                 this::getUptimeMillis
         );
 
+        ensureCommandSubsystemInitialized();
+        if (getServer() != null && getServer().getServicesManager() != null) {
+            getServer().getServicesManager().register(
+                    MineBridgeAPI.class,
+                    commandSubsystem.getApi(),
+                    this,
+                    ServicePriority.Normal);
+        }
+        lifecycleManager.setCommandSubsystem(commandSubsystem);
         lifecycleManager.start();
+        commandSubsystem.enableExtensions();
 
         ChatListener chatListener = lifecycleManager.getChatListener();
         DiscordEventNotifier eventNotifier = lifecycleManager.getEventNotifier();
@@ -217,7 +267,13 @@ public final class MineBridgePlugin extends JavaPlugin {
             lifecycleManager.shutdown();
             lifecycleManager = null;
         }
+        if (commandSubsystem != null && getServer() != null && getServer().getServicesManager() != null) {
+            getServer().getServicesManager().unregister(MineBridgeAPI.class, commandSubsystem.getApi());
+            getServer().getServicesManager().unregister(MineBridgeBootstrap.class, commandSubsystem.getBootstrap());
+        }
+        commandSubsystem = null;
         StartupBanner.reset();
+        MineBridgeSlf4jProvider.clearDelegateLogger(getLogger());
     }
 
     public void reloadMineBridge(Consumer<ReloadResult> callback) {

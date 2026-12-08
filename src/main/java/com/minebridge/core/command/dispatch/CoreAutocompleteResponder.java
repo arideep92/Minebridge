@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
 /**
@@ -30,6 +31,7 @@ public final class CoreAutocompleteResponder implements AutocompleteResponder {
     private final Object lock = new Object();
 
     private AcknowledgementState state = AcknowledgementState.PENDING;
+    private volatile Consumer<InteractionFailureReason> deliveryFailureObserver;
 
     public CoreAutocompleteResponder(
             InteractionTransport transport,
@@ -40,6 +42,17 @@ public final class CoreAutocompleteResponder implements AutocompleteResponder {
         this.expectedOptionType = Objects.requireNonNull(expectedOptionType, "expectedOptionType must not be null");
         this.ackDeadlineNanos = ackDeadlineNanos;
         this.nanoTimeSource = Objects.requireNonNull(nanoTimeSource, "nanoTimeSource must not be null");
+    }
+
+    void setDeliveryFailureObserver(Consumer<InteractionFailureReason> deliveryFailureObserver) {
+        this.deliveryFailureObserver = deliveryFailureObserver;
+    }
+
+    private void notifyDeliveryFailure(InteractionFailureReason reason) {
+        Consumer<InteractionFailureReason> observer = this.deliveryFailureObserver;
+        if (observer != null && reason != null) {
+            observer.accept(reason);
+        }
     }
 
     @Override
@@ -95,6 +108,7 @@ public final class CoreAutocompleteResponder implements AutocompleteResponder {
                     InteractionFailureReason.CORE_INTERNAL_ERROR,
                     "Failed before HTTP dispatch: " + t.getMessage(),
                     t));
+            notifyDeliveryFailure(InteractionFailureReason.CORE_INTERNAL_ERROR);
             return result;
         }
 
@@ -104,30 +118,35 @@ public final class CoreAutocompleteResponder implements AutocompleteResponder {
                     : InteractionTransport.TransportResult.ambiguousFailure(
                     error != null ? error.getMessage() : "unknown error", error);
 
+            InteractionFailureReason failureReason = null;
             synchronized (lock) {
                 if (resolved.status() == InteractionTransport.TransportResult.Status.SUCCESS) {
                     state = AcknowledgementState.REPLIED;
                     result.complete(null);
                 } else if (resolved.status() == InteractionTransport.TransportResult.Status.DEFINITIVE_4XX) {
                     state = AcknowledgementState.PENDING;
+                    failureReason = InteractionFailureReason.DISCORD_API_ERROR;
                     result.completeExceptionally(new InteractionDeliveryException(
-                            InteractionFailureReason.DISCORD_API_ERROR,
+                            failureReason,
                             resolved.message(),
                             resolved.cause()));
                 } else if (resolved.status() == InteractionTransport.TransportResult.Status.UNKNOWN_INTERACTION_10062) {
                     state = AcknowledgementState.PENDING;
+                    failureReason = InteractionFailureReason.INTERACTION_EXPIRED;
                     result.completeExceptionally(new InteractionDeliveryException(
-                            InteractionFailureReason.INTERACTION_EXPIRED,
+                            failureReason,
                             resolved.message(),
                             resolved.cause()));
                 } else {
                     state = AcknowledgementState.UNCERTAIN;
+                    failureReason = InteractionFailureReason.AMBIGUOUS_TRANSPORT_FAILURE;
                     result.completeExceptionally(new InteractionDeliveryException(
-                            InteractionFailureReason.AMBIGUOUS_TRANSPORT_FAILURE,
+                            failureReason,
                             resolved.message(),
                             resolved.cause()));
                 }
             }
+            notifyDeliveryFailure(failureReason);
         });
         return result;
     }

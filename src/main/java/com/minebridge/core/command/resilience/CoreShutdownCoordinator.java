@@ -80,6 +80,7 @@ public final class CoreShutdownCoordinator {
         }
 
         // 2. Reject new registrar mutations and 3. Stop synchronization scheduling / cancel retries.
+        registry.beginShutdown();
         syncCoordinator.stop();
 
         // 4. Drain all active handlers against one shared wall-clock deadline.

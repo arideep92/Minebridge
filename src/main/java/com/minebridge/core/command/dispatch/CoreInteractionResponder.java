@@ -14,6 +14,7 @@ import java.util.Objects;
 import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -51,6 +52,7 @@ public final class CoreInteractionResponder implements InteractionResponder {
     private TokenState tokenState = TokenState.BEFORE_ACK;
     private long tokenActivatedNanos;
     private boolean postAckInFlight;
+    private volatile Consumer<InteractionFailureReason> deliveryFailureObserver;
 
     public CoreInteractionResponder(
             InteractionTransport transport,
@@ -68,6 +70,17 @@ public final class CoreInteractionResponder implements InteractionResponder {
         this.receivedNanos = receivedNanos;
         this.ackDeadlineNanos = ackDeadlineNanos;
         this.nanoTimeSource = Objects.requireNonNull(nanoTimeSource, "nanoTimeSource must not be null");
+    }
+
+    void setDeliveryFailureObserver(Consumer<InteractionFailureReason> deliveryFailureObserver) {
+        this.deliveryFailureObserver = deliveryFailureObserver;
+    }
+
+    private void notifyDeliveryFailure(InteractionFailureReason reason) {
+        Consumer<InteractionFailureReason> observer = this.deliveryFailureObserver;
+        if (observer != null && reason != null) {
+            observer.accept(reason);
+        }
     }
 
     @Override
@@ -151,6 +164,7 @@ public final class CoreInteractionResponder implements InteractionResponder {
                     InteractionFailureReason.CORE_INTERNAL_ERROR,
                     "Failed before HTTP dispatch: " + t.getMessage(),
                     t));
+            notifyDeliveryFailure(InteractionFailureReason.CORE_INTERNAL_ERROR);
             return result;
         }
 
@@ -160,6 +174,7 @@ public final class CoreInteractionResponder implements InteractionResponder {
                     : InteractionTransport.TransportResult.ambiguousFailure(
                     error != null ? error.getMessage() : "unknown error", error);
 
+            InteractionFailureReason failureReason = null;
             synchronized (lock) {
                 if (resolved.status() == InteractionTransport.TransportResult.Status.SUCCESS) {
                     actualState = successState;
@@ -173,29 +188,31 @@ public final class CoreInteractionResponder implements InteractionResponder {
                     actualState = AcknowledgementState.PENDING;
                     projectedState = AcknowledgementState.PENDING;
                     tokenState = TokenState.DISCORD_EXPIRED;
+                    failureReason = InteractionFailureReason.INTERACTION_EXPIRED;
                     result.completeExceptionally(new InteractionDeliveryException(
-                            InteractionFailureReason.INTERACTION_EXPIRED,
+                            failureReason,
                             resolved.message(),
                             resolved.cause()));
-                    return;
-                }
-                if (resolved.status() == InteractionTransport.TransportResult.Status.DEFINITIVE_4XX) {
+                } else if (resolved.status() == InteractionTransport.TransportResult.Status.DEFINITIVE_4XX) {
                     actualState = AcknowledgementState.PENDING;
                     projectedState = AcknowledgementState.PENDING;
+                    failureReason = InteractionFailureReason.DISCORD_API_ERROR;
                     result.completeExceptionally(new InteractionDeliveryException(
-                            InteractionFailureReason.DISCORD_API_ERROR,
+                            failureReason,
                             resolved.message(),
                             resolved.cause()));
-                    return;
+                } else {
+                    // Ambiguous transport/5xx failure -> UNCERTAIN + BEFORE_ACK
+                    actualState = AcknowledgementState.UNCERTAIN;
+                    projectedState = AcknowledgementState.UNCERTAIN;
+                    failureReason = InteractionFailureReason.AMBIGUOUS_TRANSPORT_FAILURE;
+                    result.completeExceptionally(new InteractionDeliveryException(
+                            failureReason,
+                            resolved.message(),
+                            resolved.cause()));
                 }
-                // Ambiguous transport/5xx failure -> UNCERTAIN + BEFORE_ACK
-                actualState = AcknowledgementState.UNCERTAIN;
-                projectedState = AcknowledgementState.UNCERTAIN;
-                result.completeExceptionally(new InteractionDeliveryException(
-                        InteractionFailureReason.AMBIGUOUS_TRANSPORT_FAILURE,
-                        resolved.message(),
-                        resolved.cause()));
             }
+            notifyDeliveryFailure(failureReason);
         });
         return result;
     }
@@ -274,6 +291,7 @@ public final class CoreInteractionResponder implements InteractionResponder {
                         InteractionFailureReason.CORE_INTERNAL_ERROR,
                         "Failed before HTTP dispatch: " + t.getMessage(),
                         t));
+                notifyDeliveryFailure(InteractionFailureReason.CORE_INTERNAL_ERROR);
                 continue;
             }
 
@@ -283,16 +301,18 @@ public final class CoreInteractionResponder implements InteractionResponder {
                         : InteractionTransport.TransportResult.ambiguousFailure(
                         error != null ? error.getMessage() : "unknown error", error);
 
+                InteractionFailureReason failureReason;
                 synchronized (lock) {
-                    applyPostAckOutcomeLocked(next, resolved);
+                    failureReason = applyPostAckOutcomeLocked(next, resolved);
                 }
+                notifyDeliveryFailure(failureReason);
                 drainPostAckQueue();
             });
             return;
         }
     }
 
-    private void applyPostAckOutcomeLocked(
+    private InteractionFailureReason applyPostAckOutcomeLocked(
             QueuedOp op, InteractionTransport.TransportResult resolved) {
         if (resolved.status() == InteractionTransport.TransportResult.Status.SUCCESS) {
             if (actualState == AcknowledgementState.UNCERTAIN) {
@@ -304,7 +324,7 @@ public final class CoreInteractionResponder implements InteractionResponder {
                     : (op.type() == OpType.EDIT ? AcknowledgementState.REPLIED : actualState);
             recomputeProjectedLocked();
             op.future().complete(null);
-            return;
+            return null;
         }
 
         if (resolved.status() == InteractionTransport.TransportResult.Status.UNKNOWN_INTERACTION_10062) {
@@ -314,7 +334,7 @@ public final class CoreInteractionResponder implements InteractionResponder {
                     InteractionFailureReason.INTERACTION_EXPIRED,
                     resolved.message(),
                     resolved.cause()));
-            return;
+            return InteractionFailureReason.INTERACTION_EXPIRED;
         }
 
         if (resolved.status() == InteractionTransport.TransportResult.Status.UNKNOWN_MESSAGE_10008) {
@@ -329,7 +349,7 @@ public final class CoreInteractionResponder implements InteractionResponder {
                     InteractionFailureReason.DISCORD_API_ERROR,
                     resolved.message(),
                     resolved.cause()));
-            return;
+            return InteractionFailureReason.DISCORD_API_ERROR;
         }
 
         recomputeProjectedLocked();
@@ -338,6 +358,7 @@ public final class CoreInteractionResponder implements InteractionResponder {
                 : InteractionFailureReason.DISCORD_API_ERROR;
         op.future().completeExceptionally(new InteractionDeliveryException(
                 reason, resolved.message(), resolved.cause()));
+        return reason;
     }
 
     private void recomputeProjectedLocked() {

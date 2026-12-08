@@ -12,6 +12,7 @@ import net.dv8tion.jda.api.interactions.commands.CommandAutoCompleteInteraction;
 
 import java.util.Collections;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.LongSupplier;
 
 /**
@@ -110,8 +111,13 @@ public final class DiscordInteractionListener extends ListenerAdapter {
                 InteractionContextMapper.toApiOptionType(event.getFocusedOption().getType()),
                 ackDeadlineNanos,
                 nanoTimeSource);
-        AutocompleteContext context = InteractionContextMapper.mapAutocompleteContext(
+        Optional<AutocompleteContext> mappedContext = InteractionContextMapper.tryMapAutocompleteContext(
                 event, apiScope, responder);
+        if (mappedContext.isEmpty()) {
+            createEmergencyResponder(null, event).sendEmptyAutocomplete();
+            return;
+        }
+        AutocompleteContext context = mappedContext.get();
 
         dispatcher.dispatchAutocomplete(new InteractionDispatcher.AutocompleteRequest() {
             @Override

@@ -141,6 +141,11 @@ public final class CoreMetricsRecorder {
         return count != null ? count.get() : 0L;
     }
 
+    public long getPerExtensionDeliveryFailures(String label) {
+        AtomicLong count = perExtensionDeliveryFailures.get(label);
+        return count != null ? count.get() : 0L;
+    }
+
     public long getPerExtensionShutdownStragglers(String label) {
         AtomicLong count = perExtensionShutdownStragglers.get(label);
         return count != null ? count.get() : 0L;

@@ -3,6 +3,7 @@ package com.minebridge.discord;
 import com.minebridge.MineBridgePlugin;
 import com.minebridge.command.MineBridgeStatus;
 import com.minebridge.config.ConfigManager;
+import com.minebridge.core.command.CommandSubsystem;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.JDABuilder;
 import net.dv8tion.jda.api.OnlineStatus;
@@ -58,6 +59,7 @@ public final class DiscordService {
 
     private volatile JDA jda;
     private volatile JDA pendingJda;
+    private volatile CommandSubsystem commandSubsystem;
     private volatile BukkitTask presenceUpdateTask;
     private volatile boolean stopping;
     private volatile String lastConnectionState = "NOT_STARTED";
@@ -135,6 +137,10 @@ public final class DiscordService {
                     }
                 },
                 this::broadcastIncoming);
+    }
+
+    public void setCommandSubsystem(CommandSubsystem commandSubsystem) {
+        this.commandSubsystem = commandSubsystem;
     }
 
     public boolean start() {
@@ -713,6 +719,10 @@ public final class DiscordService {
             return;
         }
         startPresenceRefresh(source);
+        CommandSubsystem subsystem = commandSubsystem;
+        if (subsystem != null) {
+            subsystem.onJdaReady(source);
+        }
         infoLogger.accept("Discord gateway connected.");
         ReloadResult result = new ReloadResult(true, "Discord connection established.");
         complete(callback, result);
@@ -878,6 +888,12 @@ public final class DiscordService {
                 .addEventListeners(
                         new DiscordMessageListener(this),
                         new DiscordGatewayListener(this));
+        CommandSubsystem subsystem = commandSubsystem;
+        if (subsystem != null) {
+            builder.addEventListeners(
+                    subsystem.getInteractionListener(),
+                    subsystem.getRecoveryListener());
+        }
         Activity activity = createActivity(presence, settings.serverName(), 0, 0);
         if (activity != null) {
             builder.setActivity(activity);

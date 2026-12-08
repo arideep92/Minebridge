@@ -52,6 +52,7 @@ public final class CoreCommandRegistry {
     private final Map<String, ExtensionRecord> extensions = new HashMap<>();
     private final CommandRouter router;
     private final ScopeSyncCoordinator syncCoordinator;
+    private boolean shuttingDown;
 
     public CoreCommandRegistry(CommandRouter router, ScopeSyncCoordinator syncCoordinator) {
         this.router = Objects.requireNonNull(router, "router must not be null");
@@ -69,6 +70,9 @@ public final class CoreCommandRegistry {
     public long beginEnable(String extensionId) {
         Objects.requireNonNull(extensionId, "extensionId must not be null");
         synchronized (registryLock) {
+            if (shuttingDown) {
+                throw new IllegalStateException("Command registry is shutting down");
+            }
             ExtensionRecord record = extensions.computeIfAbsent(extensionId, ignored -> new ExtensionRecord());
             record.state = ExtensionRegistrationState.ENABLING;
             record.generation++;
@@ -96,6 +100,9 @@ public final class CoreCommandRegistry {
     public long beginReload(String extensionId) {
         Objects.requireNonNull(extensionId, "extensionId must not be null");
         synchronized (registryLock) {
+            if (shuttingDown) {
+                throw new IllegalStateException("Command registry is shutting down");
+            }
             ExtensionRecord record = extensions.computeIfAbsent(extensionId, ignored -> new ExtensionRecord());
             record.state = ExtensionRegistrationState.RELOADING;
             record.generation++;
@@ -115,7 +122,9 @@ public final class CoreCommandRegistry {
             if (record != null) {
                 record.transactionActive = false;
                 record.stagedEntries = null;
-                record.state = ExtensionRegistrationState.ENABLED;
+                record.state = shuttingDown
+                        ? ExtensionRegistrationState.DISABLING
+                        : ExtensionRegistrationState.ENABLED;
                 publishRouterSnapshotLocked();
             }
         }
@@ -154,8 +163,25 @@ public final class CoreCommandRegistry {
         }
     }
 
+    /**
+     * Marks the registry as shutting down and transitions all active/non-disabled extension
+     * records to {@link ExtensionRegistrationState#DISABLING} so registrar mutations are rejected
+     * immediately without waiting for {@link #clearAllOnShutdown()}.
+     */
+    public void beginShutdown() {
+        synchronized (registryLock) {
+            shuttingDown = true;
+            for (ExtensionRecord record : extensions.values()) {
+                if (record.state != ExtensionRegistrationState.DISABLED) {
+                    record.state = ExtensionRegistrationState.DISABLING;
+                }
+            }
+        }
+    }
+
     public void clearAllOnShutdown() {
         synchronized (registryLock) {
+            shuttingDown = true;
             for (ExtensionRecord record : extensions.values()) {
                 record.state = ExtensionRegistrationState.DISABLED;
                 record.transactionActive = false;
@@ -172,7 +198,11 @@ public final class CoreCommandRegistry {
 
         synchronized (registryLock) {
             ExtensionRecord record = extensions.get(extensionId);
-            if (record == null || !record.transactionActive) {
+            if (shuttingDown
+                    || record == null
+                    || !record.transactionActive
+                    || record.state == ExtensionRegistrationState.DISABLING
+                    || record.state == ExtensionRegistrationState.DISABLED) {
                 throw new IllegalStateException("No active transaction for extension '" + extensionId + "'");
             }
             Map<EntryKey, SlashCommandDefinition> staged = record.stagedEntries;
@@ -459,7 +489,8 @@ public final class CoreCommandRegistry {
 
         private ExtensionRecord requireMutableRecordLocked() {
             ExtensionRecord record = extensions.get(extensionId);
-            if (record == null
+            if (shuttingDown
+                    || record == null
                     || record.state == ExtensionRegistrationState.NOT_ENABLED
                     || record.state == ExtensionRegistrationState.DISABLING
                     || record.state == ExtensionRegistrationState.DISABLED) {

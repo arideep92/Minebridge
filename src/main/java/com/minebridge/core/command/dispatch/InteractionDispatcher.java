@@ -5,6 +5,8 @@ import com.minebridge.api.command.AcknowledgementState;
 import com.minebridge.api.command.AutocompleteContext;
 import com.minebridge.api.command.AutocompleteResponder;
 import com.minebridge.api.command.CommandReply;
+import com.minebridge.api.command.InteractionDeliveryException;
+import com.minebridge.api.command.InteractionFailureReason;
 import com.minebridge.api.command.InteractionResponder;
 import com.minebridge.api.command.ResponseVisibility;
 import com.minebridge.api.command.SlashCommandContext;
@@ -16,9 +18,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
@@ -57,6 +62,8 @@ public final class InteractionDispatcher {
         default void onHandlerFailure(String extensionId, boolean autocomplete, Throwable error, long durationNanos) {}
 
         default void onHandlerTimeout(String extensionId, boolean autocomplete, long durationNanos) {}
+
+        default void onDeliveryFailure(String extensionId, boolean autocomplete, InteractionFailureReason reason) {}
     }
 
     public interface SlashRequest {
@@ -105,7 +112,20 @@ public final class InteractionDispatcher {
     private final long slashTimeoutNanos;
     private final LongSupplier nanoTimeSource;
     private final Map<String, ExtensionDispatchGate> gates = new ConcurrentHashMap<>();
+    private final Set<InFlightExecution> activeExecutions = ConcurrentHashMap.newKeySet();
+    private volatile boolean detachedOnShutdown;
     private volatile DispatchObserver observer = DispatchObserver.NOOP;
+
+    private static final class InFlightExecution {
+        final CompletionStage<Void> stage;
+        final AtomicBoolean observationFinished;
+        volatile ScheduledFuture<?> timeoutTask;
+
+        InFlightExecution(CompletionStage<Void> stage, AtomicBoolean observationFinished) {
+            this.stage = stage;
+            this.observationFinished = observationFinished;
+        }
+    }
 
     public InteractionDispatcher(
             CommandRouter router,
@@ -145,6 +165,28 @@ public final class InteractionDispatcher {
 
     public void setObserver(DispatchObserver observer) {
         this.observer = Objects.requireNonNull(observer, "observer must not be null");
+    }
+
+    /**
+     * Step 5 shutdown hook: detaches Core observation from all outstanding handler stages
+     * and best-effort cancels outstanding futures and timeout tasks without blocking.
+     * Late handler completions remain safe and still release their {@link ExtensionDispatchGate.AdmissionPermit}.
+     */
+    public int detachAndCancelStragglers() {
+        detachedOnShutdown = true;
+        int detachedCount = 0;
+        for (InFlightExecution exec : activeExecutions) {
+            if (exec.observationFinished.compareAndSet(false, true)) {
+                detachedCount++;
+            }
+            ScheduledFuture<?> task = exec.timeoutTask;
+            if (task != null) {
+                task.cancel(false);
+            }
+            bestEffortCancel(exec.stage);
+        }
+        activeExecutions.clear();
+        return detachedCount;
     }
 
     public ExtensionDispatchGate getOrCreateGate(String extensionId) {
@@ -288,6 +330,10 @@ public final class InteractionDispatcher {
         long startNanos = nanoTimeSource.getAsLong();
         SlashCommandContext context = request.context();
         InteractionResponder responder = context.getResponder();
+        if (responder instanceof CoreInteractionResponder coreResponder) {
+            coreResponder.setDeliveryFailureObserver(
+                    reason -> observer.onDeliveryFailure(route.extensionId(), false, reason));
+        }
         AtomicBoolean observationFinished = new AtomicBoolean(false);
         CompletionStage<Void> stage;
         try {
@@ -295,44 +341,70 @@ public final class InteractionDispatcher {
         } catch (Throwable error) {
             permit.release();
             observationFinished.set(true);
-            observer.onHandlerFailure(
-                    route.extensionId(), false, error, nanoTimeSource.getAsLong() - startNanos);
-            sendSlashFallbackIfPermitted(responder, "An internal error occurred while executing this command.");
+            if (!detachedOnShutdown && !isDeliveryException(error)) {
+                observer.onHandlerFailure(
+                        route.extensionId(), false, error, nanoTimeSource.getAsLong() - startNanos);
+            }
+            if (!detachedOnShutdown) {
+                sendSlashFallbackIfPermitted(responder, "An internal error occurred while executing this command.");
+            }
             return;
         }
 
         if (stage == null) {
             permit.release();
             observationFinished.set(true);
-            observer.onHandlerFailure(
-                    route.extensionId(),
-                    false,
-                    new IllegalStateException("SlashCommandHandler returned null CompletionStage"),
-                    nanoTimeSource.getAsLong() - startNanos);
-            sendSlashFallbackIfPermitted(responder, "An internal error occurred while executing this command.");
+            if (!detachedOnShutdown) {
+                observer.onHandlerFailure(
+                        route.extensionId(),
+                        false,
+                        new IllegalStateException("SlashCommandHandler returned null CompletionStage"),
+                        nanoTimeSource.getAsLong() - startNanos);
+                sendSlashFallbackIfPermitted(responder, "An internal error occurred while executing this command.");
+            }
+            return;
+        }
+
+        InFlightExecution execution = new InFlightExecution(stage, observationFinished);
+        activeExecutions.add(execution);
+        if (detachedOnShutdown) {
+            activeExecutions.remove(execution);
+            observationFinished.compareAndSet(false, true);
+            bestEffortCancel(stage);
+            stage.whenComplete((ignored, error) -> permit.release());
             return;
         }
 
         ScheduledFuture<?> timeoutTask = timeoutScheduler.schedule(() -> {
-            if (observationFinished.compareAndSet(false, true)) {
+            if (!detachedOnShutdown && observationFinished.compareAndSet(false, true)) {
                 sendSlashFallbackIfPermitted(responder, "Command execution timed out.");
                 bestEffortCancel(stage);
                 observer.onHandlerTimeout(
                         route.extensionId(), false, nanoTimeSource.getAsLong() - startNanos);
             }
         }, slashTimeoutNanos, TimeUnit.NANOSECONDS);
+        execution.timeoutTask = timeoutTask;
+        if (detachedOnShutdown) {
+            timeoutTask.cancel(false);
+            activeExecutions.remove(execution);
+            observationFinished.compareAndSet(false, true);
+            bestEffortCancel(stage);
+        }
 
         // Permit is released ONLY when the actual handler stage terminates.
         stage.whenComplete((ignored, error) -> {
+            activeExecutions.remove(execution);
             timeoutTask.cancel(false);
             permit.release();
             long elapsed = nanoTimeSource.getAsLong() - startNanos;
-            if (!observationFinished.compareAndSet(false, true)) {
+            if (detachedOnShutdown || !observationFinished.compareAndSet(false, true)) {
                 return;
             }
             if (error != null) {
-                observer.onHandlerFailure(route.extensionId(), false, error, elapsed);
-                sendSlashFallbackIfPermitted(responder, "An internal error occurred while executing this command.");
+                if (!isDeliveryException(error)) {
+                    observer.onHandlerFailure(route.extensionId(), false, error, elapsed);
+                    sendSlashFallbackIfPermitted(responder, "An internal error occurred while executing this command.");
+                }
                 return;
             }
             observer.onHandlerSuccess(route.extensionId(), false, elapsed);
@@ -356,6 +428,10 @@ public final class InteractionDispatcher {
 
         AutocompleteContext context = request.context();
         AutocompleteResponder responder = context.getResponder();
+        if (responder instanceof CoreAutocompleteResponder coreResponder) {
+            coreResponder.setDeliveryFailureObserver(
+                    reason -> observer.onDeliveryFailure(route.extensionId(), true, reason));
+        }
         AtomicBoolean observationFinished = new AtomicBoolean(false);
         CompletionStage<Void> stage;
         try {
@@ -363,43 +439,69 @@ public final class InteractionDispatcher {
         } catch (Throwable error) {
             permit.release();
             observationFinished.set(true);
-            observer.onHandlerFailure(
-                    route.extensionId(), true, error, nanoTimeSource.getAsLong() - startNanos);
-            sendAutocompleteFallbackIfPermitted(responder, ackDeadlineNanos);
+            if (!detachedOnShutdown && !isDeliveryException(error)) {
+                observer.onHandlerFailure(
+                        route.extensionId(), true, error, nanoTimeSource.getAsLong() - startNanos);
+            }
+            if (!detachedOnShutdown) {
+                sendAutocompleteFallbackIfPermitted(responder, ackDeadlineNanos);
+            }
             return;
         }
 
         if (stage == null) {
             permit.release();
             observationFinished.set(true);
-            observer.onHandlerFailure(
-                    route.extensionId(),
-                    true,
-                    new IllegalStateException("AutocompleteHandler returned null CompletionStage"),
-                    nanoTimeSource.getAsLong() - startNanos);
-            sendAutocompleteFallbackIfPermitted(responder, ackDeadlineNanos);
+            if (!detachedOnShutdown) {
+                observer.onHandlerFailure(
+                        route.extensionId(),
+                        true,
+                        new IllegalStateException("AutocompleteHandler returned null CompletionStage"),
+                        nanoTimeSource.getAsLong() - startNanos);
+                sendAutocompleteFallbackIfPermitted(responder, ackDeadlineNanos);
+            }
+            return;
+        }
+
+        InFlightExecution execution = new InFlightExecution(stage, observationFinished);
+        activeExecutions.add(execution);
+        if (detachedOnShutdown) {
+            activeExecutions.remove(execution);
+            observationFinished.compareAndSet(false, true);
+            bestEffortCancel(stage);
+            stage.whenComplete((ignored, error) -> permit.release());
             return;
         }
 
         long remainingNanos = Math.max(1L, ackDeadlineNanos - nanoTimeSource.getAsLong());
         ScheduledFuture<?> timeoutTask = timeoutScheduler.schedule(() -> {
-            if (observationFinished.compareAndSet(false, true)) {
+            if (!detachedOnShutdown && observationFinished.compareAndSet(false, true)) {
                 observer.onHandlerTimeout(
                         route.extensionId(), true, nanoTimeSource.getAsLong() - startNanos);
                 bestEffortCancel(stage);
             }
         }, remainingNanos, TimeUnit.NANOSECONDS);
+        execution.timeoutTask = timeoutTask;
+        if (detachedOnShutdown) {
+            timeoutTask.cancel(false);
+            activeExecutions.remove(execution);
+            observationFinished.compareAndSet(false, true);
+            bestEffortCancel(stage);
+        }
 
         stage.whenComplete((ignored, error) -> {
+            activeExecutions.remove(execution);
             timeoutTask.cancel(false);
             permit.release();
             long elapsed = nanoTimeSource.getAsLong() - startNanos;
-            if (!observationFinished.compareAndSet(false, true)) {
+            if (detachedOnShutdown || !observationFinished.compareAndSet(false, true)) {
                 return;
             }
             if (error != null) {
-                observer.onHandlerFailure(route.extensionId(), true, error, elapsed);
-                sendAutocompleteFallbackIfPermitted(responder, ackDeadlineNanos);
+                if (!isDeliveryException(error)) {
+                    observer.onHandlerFailure(route.extensionId(), true, error, elapsed);
+                    sendAutocompleteFallbackIfPermitted(responder, ackDeadlineNanos);
+                }
                 return;
             }
             observer.onHandlerSuccess(route.extensionId(), true, elapsed);
@@ -449,6 +551,21 @@ public final class InteractionDispatcher {
         } catch (UnsupportedOperationException ignored) {
             // Custom CompletionStage implementations may not support toCompletableFuture()
         }
+    }
+
+    private static boolean isDeliveryException(Throwable error) {
+        Throwable current = error;
+        while (current != null) {
+            if (current instanceof InteractionDeliveryException) {
+                return true;
+            }
+            if (current instanceof CompletionException || current instanceof ExecutionException) {
+                current = current.getCause();
+            } else {
+                break;
+            }
+        }
+        return false;
     }
 
     private boolean isPastDeadline(long deadlineNanos) {

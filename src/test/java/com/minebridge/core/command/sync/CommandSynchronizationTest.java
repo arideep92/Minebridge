@@ -16,6 +16,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -229,6 +233,131 @@ class CommandSynchronizationTest {
                     sync.getScopeStatus(ScopeKey.global()).getState());
             assertTrue(errors.stream().anyMatch(e -> e.contains("candidates:")));
             assertFalse(errors.isEmpty());
+        } finally {
+            retryExec.shutdownNow();
+        }
+    }
+
+    @Test
+    void syncRetrySchedulerEnforcesExponentialBackoffJitterBounds429FloorAndCancellation() {
+        List<Long> scheduledDelaysMs = new ArrayList<>();
+        List<ScheduledFuture<?>> scheduledFutures = new ArrayList<>();
+        ScheduledExecutorService fakeScheduler = (ScheduledExecutorService) java.lang.reflect.Proxy.newProxyInstance(
+                ScheduledExecutorService.class.getClassLoader(),
+                new Class<?>[]{ScheduledExecutorService.class},
+                (proxy, method, args) -> {
+                    if ("schedule".equals(method.getName()) && args != null && args.length == 3) {
+                        scheduledDelaysMs.add(((Number) args[1]).longValue());
+                        ScheduledFuture<?> future = (ScheduledFuture<?>) java.lang.reflect.Proxy.newProxyInstance(
+                                ScheduledFuture.class.getClassLoader(),
+                                new Class<?>[]{ScheduledFuture.class},
+                                new java.lang.reflect.InvocationHandler() {
+                                    private boolean cancelled;
+                                    @Override
+                                    public Object invoke(Object fProxy, java.lang.reflect.Method fMethod, Object[] fArgs) {
+                                        if ("cancel".equals(fMethod.getName())) {
+                                            cancelled = true;
+                                            return true;
+                                        }
+                                        if ("isCancelled".equals(fMethod.getName())) {
+                                            return cancelled;
+                                        }
+                                        if ("isDone".equals(fMethod.getName())) {
+                                            return cancelled;
+                                        }
+                                        if ("getDelay".equals(fMethod.getName())) {
+                                            return 0L;
+                                        }
+                                        if ("compareTo".equals(fMethod.getName())) {
+                                            return 0;
+                                        }
+                                        return null;
+                                    }
+                                });
+                        scheduledFutures.add(future);
+                        return future;
+                    }
+                    return null;
+                });
+
+        AtomicLong recordedJitterBound = new AtomicLong(-1L);
+        SyncRetryScheduler zeroJitterScheduler = new SyncRetryScheduler(
+                fakeScheduler,
+                1_000L,
+                10_000L,
+                bound -> {
+                    recordedJitterBound.set(bound);
+                    return 0L;
+                });
+
+        // Exponential backoff with 0 jitter: 1s, 2s, 4s, 8s, capped at 10s
+        assertEquals(1_000L, zeroJitterScheduler.computeDelayMillis(0, 0L));
+        assertEquals(250L, recordedJitterBound.get());
+        assertEquals(2_000L, zeroJitterScheduler.computeDelayMillis(1, 0L));
+        assertEquals(500L, recordedJitterBound.get());
+        assertEquals(4_000L, zeroJitterScheduler.computeDelayMillis(2, 0L));
+        assertEquals(8_000L, zeroJitterScheduler.computeDelayMillis(3, 0L));
+        assertEquals(10_000L, zeroJitterScheduler.computeDelayMillis(4, 0L));
+
+        // HTTP 429 Retry-After floor overrides computed backoff (even above maxDelayMs)
+        assertEquals(15_000L, zeroJitterScheduler.computeDelayMillis(0, 15_000L));
+
+        // Jitter adds up to bound but total remains capped at maxDelayMs
+        SyncRetryScheduler maxJitterScheduler = new SyncRetryScheduler(
+                fakeScheduler, 1_000L, 10_000L, bound -> bound);
+        assertEquals(1_250L, maxJitterScheduler.computeDelayMillis(0, 0L));
+        assertEquals(10_000L, maxJitterScheduler.computeDelayMillis(3, 0L));
+
+        // Scheduling, replacing, individual cancellation, and cancelAllAndStop
+        ScopeKey scopeA = ScopeKey.guild(101L);
+        ScopeKey scopeB = ScopeKey.guild(102L);
+        assertTrue(zeroJitterScheduler.schedule(scopeA, 0, 0L, () -> {}));
+        assertEquals(1, zeroJitterScheduler.getPendingCount());
+        assertTrue(zeroJitterScheduler.schedule(scopeB, 1, 5_000L, () -> {}));
+        assertEquals(2, zeroJitterScheduler.getPendingCount());
+        assertEquals(List.of(1_000L, 5_000L), scheduledDelaysMs);
+
+        zeroJitterScheduler.cancel(scopeA);
+        assertTrue(scheduledFutures.get(0).isCancelled());
+        assertEquals(1, zeroJitterScheduler.getPendingCount());
+
+        zeroJitterScheduler.cancelAllAndStop();
+        assertTrue(scheduledFutures.get(1).isCancelled());
+        assertEquals(0, zeroJitterScheduler.getPendingCount());
+        assertFalse(zeroJitterScheduler.schedule(scopeA, 0, 0L, () -> {}));
+    }
+
+    @Test
+    void beginShutdownRejectsMutationsIdempotentlyAndBlocksNewTransactions() {
+        RecordingAdapter adapter = new RecordingAdapter();
+        ScheduledExecutorService retryExec = Executors.newSingleThreadScheduledExecutor();
+        try {
+            ScopeSyncCoordinator sync = new ScopeSyncCoordinator(
+                    adapter,
+                    new SyncRetryScheduler(retryExec, 10L, 100L, b -> 0L),
+                    Runnable::run,
+                    msg -> {},
+                    msg -> {},
+                    msg -> {});
+            CommandRouter router = new CommandRouter();
+            CoreCommandRegistry registry = new CoreCommandRegistry(router, sync);
+            SlashCommandRegistrar extA = registry.createRegistrar("ext-a");
+
+            registry.beginEnable("ext-a");
+            extA.register(command("ping", "Ping", CommandScope.global(), ctx -> CompletableFuture.completedFuture(null)));
+            registry.commitEnable("ext-a");
+
+            registry.beginShutdown();
+            registry.beginShutdown(); // Idempotent
+
+            assertThrows(IllegalStateException.class, () -> extA.register(
+                    command("other", "Other", CommandScope.global(), ctx -> CompletableFuture.completedFuture(null))));
+            assertThrows(IllegalStateException.class, () -> extA.registerAll(List.of(
+                    command("other", "Other", CommandScope.global(), ctx -> CompletableFuture.completedFuture(null)))));
+            assertThrows(IllegalStateException.class, () -> extA.unregister("ping", CommandScope.global()));
+            assertThrows(IllegalStateException.class, extA::unregisterAll);
+            assertThrows(IllegalStateException.class, () -> registry.beginEnable("ext-b"));
+            assertThrows(IllegalStateException.class, () -> registry.beginReload("ext-a"));
         } finally {
             retryExec.shutdownNow();
         }

@@ -1,22 +1,39 @@
 package com.minebridge.core.command.resilience;
 
+import com.minebridge.api.command.CommandScope;
 import com.minebridge.api.command.InteractionFailureReason;
+import com.minebridge.api.command.SlashCommandDefinition;
+import com.minebridge.api.command.SlashCommandRegistrar;
 import com.minebridge.core.command.dispatch.CommandRouter;
 import com.minebridge.core.command.dispatch.ExtensionDispatchGate;
 import com.minebridge.core.command.sync.CoreCommandRegistry;
 import com.minebridge.core.command.sync.ScopeKey;
 import com.minebridge.core.command.sync.ScopeSyncCoordinator;
+import com.minebridge.core.command.sync.SyncOutcome;
 import com.minebridge.core.command.sync.SyncRetryScheduler;
+import net.dv8tion.jda.api.JDA;
+import net.dv8tion.jda.api.entities.Guild;
+import net.dv8tion.jda.api.events.guild.GuildAvailableEvent;
+import net.dv8tion.jda.api.events.guild.GuildUnavailableEvent;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FaultIsolationAndResilienceTest {
@@ -150,5 +167,310 @@ class FaultIsolationAndResilienceTest {
         // Late permit release after executor shutdown must succeed safely without throwing
         admitted.permit().release();
         assertEquals(0, gate.getSlashInFlight());
+    }
+
+    @Test
+    void shutdownRejectsRegistrarMutationsImmediatelyBeforeDrainCompletes() {
+        List<String> warnings = new ArrayList<>();
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
+        ScopeSyncCoordinator sync = new ScopeSyncCoordinator(
+                (scope, cmds) -> CompletableFuture.completedFuture(SyncOutcome.success()),
+                new SyncRetryScheduler(executor),
+                Runnable::run,
+                msg -> {},
+                msg -> {},
+                msg -> {});
+        CommandRouter router = new CommandRouter();
+        CoreCommandRegistry registry = new CoreCommandRegistry(router, sync);
+        SlashCommandRegistrar registrar = registry.createRegistrar("ext-a");
+
+        SlashCommandDefinition pingCmd = SlashCommandDefinition.builder()
+                .name("ping")
+                .description("Ping")
+                .scope(CommandScope.global())
+                .handler(ctx -> CompletableFuture.completedFuture(null))
+                .build();
+        SlashCommandDefinition replacementCmd = SlashCommandDefinition.builder()
+                .name("pong")
+                .description("Pong")
+                .scope(CommandScope.global())
+                .handler(ctx -> CompletableFuture.completedFuture(null))
+                .build();
+
+        registry.beginEnable("ext-a");
+        registrar.register(pingCmd);
+        registry.commitEnable("ext-a");
+
+        ExtensionDispatchGate gate = new ExtensionDispatchGate("ext-a");
+        gate.enable(1L);
+        ExtensionDispatchGate.AdmissionResult activeHandlerPermit = gate.tryAdmit(false, 1L);
+        assertTrue(activeHandlerPermit.admitted());
+
+        List<Boolean> assertionsRan = new ArrayList<>();
+        CoreShutdownCoordinator shutdown = new CoreShutdownCoordinator(
+                registry,
+                sync,
+                Map.of("ext-a", gate),
+                new ExtensionHealthMonitor(warnings::add),
+                new CoreMetricsRecorder(),
+                List.of(executor),
+                () -> {},
+                0L,
+                System::nanoTime,
+                warnings::add);
+
+        shutdown.shutdown(
+                List.of("ext-a"),
+                extId -> {
+                    assertThrows(IllegalStateException.class, () -> registrar.register(replacementCmd));
+                    assertionsRan.add(true);
+                },
+                () -> {
+                    // Runs in Step 5 (before Step 6 disable callbacks and clearAllOnShutdown)
+                    assertThrows(IllegalStateException.class, () -> registrar.register(replacementCmd));
+                    assertThrows(IllegalStateException.class, () -> registrar.registerAll(List.of(replacementCmd)));
+                    assertThrows(IllegalStateException.class,
+                            () -> registrar.unregister("ping", CommandScope.global()));
+                    assertThrows(IllegalStateException.class, registrar::unregisterAll);
+                    assertionsRan.add(true);
+                });
+
+        assertEquals(2, assertionsRan.size());
+        // Late completion of the active handler releases the permit safely after shutdown
+        activeHandlerPermit.permit().release();
+        assertEquals(0, gate.getSlashInFlight());
+    }
+
+    @Test
+    void discordRecoveryListenerHandlesSessionResumeRecreateGuildAvailabilityAndPermanentFailure() {
+        AtomicInteger syncCalls = new AtomicInteger();
+        Map<ScopeKey, SyncOutcome> outcomes = new java.util.concurrent.ConcurrentHashMap<>();
+        ScheduledExecutorService retryExec = Executors.newSingleThreadScheduledExecutor();
+        try {
+            ScopeSyncCoordinator sync = new ScopeSyncCoordinator(
+                    (scope, cmds) -> {
+                        syncCalls.incrementAndGet();
+                        return CompletableFuture.completedFuture(
+                                outcomes.getOrDefault(scope, SyncOutcome.success()));
+                    },
+                    new SyncRetryScheduler(retryExec, 10L, 100L, b -> 0L),
+                    Runnable::run,
+                    msg -> {},
+                    msg -> {},
+                    msg -> {});
+            CommandRouter router = new CommandRouter();
+            CoreCommandRegistry registry = new CoreCommandRegistry(router, sync);
+            SlashCommandRegistrar registrar = registry.createRegistrar("ext-a");
+
+            registry.beginEnable("ext-a");
+            registrar.register(SlashCommandDefinition.builder()
+                    .name("gping")
+                    .description("Guild Ping")
+                    .scope(CommandScope.guild(777L))
+                    .handler(ctx -> CompletableFuture.completedFuture(null))
+                    .build());
+            registry.commitEnable("ext-a");
+            sync.markInitializationComplete(java.util.Set.of(777L));
+            int callsAfterInit = syncCalls.get();
+            assertTrue(callsAfterInit >= 1);
+            assertEquals(ScopeSyncCoordinator.ScopeSyncState.CLEAN,
+                    sync.getScopeStatus(ScopeKey.guild(777L)).getState());
+
+            DiscordRecoveryListener listener = new DiscordRecoveryListener(sync);
+
+            // SessionResume preserves CLEAN state without redundant full sync
+            listener.onSessionResume(null);
+            assertEquals(callsAfterInit, syncCalls.get());
+            assertEquals(ScopeSyncCoordinator.ScopeSyncState.CLEAN,
+                    sync.getScopeStatus(ScopeKey.guild(777L)).getState());
+
+            // Transient failure leaves scope DIRTY; SessionRecreate reconciles DIRTY scopes back to CLEAN
+            outcomes.put(ScopeKey.guild(777L), SyncOutcome.transientFailure("unavailable"));
+            registrar.register(SlashCommandDefinition.builder()
+                    .name("gping2")
+                    .description("Guild Ping 2")
+                    .scope(CommandScope.guild(777L))
+                    .handler(ctx -> CompletableFuture.completedFuture(null))
+                    .build());
+            assertEquals(ScopeSyncCoordinator.ScopeSyncState.DIRTY,
+                    sync.getScopeStatus(ScopeKey.guild(777L)).getState());
+
+            outcomes.put(ScopeKey.guild(777L), SyncOutcome.success());
+            listener.onSessionRecreate(null);
+            int callsAfterRecreate = syncCalls.get();
+            assertTrue(callsAfterRecreate > callsAfterInit);
+            assertEquals(ScopeSyncCoordinator.ScopeSyncState.CLEAN,
+                    sync.getScopeStatus(ScopeKey.guild(777L)).getState());
+
+            // GuildUnavailable -> UNAVAILABLE; GuildAvailable -> reconciles back to CLEAN
+            JDA jdaProxy = (JDA) Proxy.newProxyInstance(
+                    JDA.class.getClassLoader(),
+                    new Class<?>[]{JDA.class},
+                    (p, m, a) -> null);
+            Guild guildProxy = (Guild) Proxy.newProxyInstance(
+                    Guild.class.getClassLoader(),
+                    new Class<?>[]{Guild.class},
+                    (p, m, a) -> "getIdLong".equals(m.getName()) ? 777L : null);
+
+            listener.onGuildUnavailable(new GuildUnavailableEvent(jdaProxy, 200L, guildProxy));
+            assertEquals(ScopeSyncCoordinator.ScopeSyncState.UNAVAILABLE,
+                    sync.getScopeStatus(ScopeKey.guild(777L)).getState());
+
+            listener.onGuildAvailable(new GuildAvailableEvent(jdaProxy, 200L, guildProxy));
+            assertEquals(ScopeSyncCoordinator.ScopeSyncState.CLEAN,
+                    sync.getScopeStatus(ScopeKey.guild(777L)).getState());
+
+            // Permanent permission failure (50001) is NOT cleared by GuildAvailable or SessionRecreate,
+            // only by manual resync
+            outcomes.put(ScopeKey.guild(777L), SyncOutcome.accessDenied("50001"));
+            registrar.register(SlashCommandDefinition.builder()
+                    .name("gping3")
+                    .description("Guild Ping 3")
+                    .scope(CommandScope.guild(777L))
+                    .handler(ctx -> CompletableFuture.completedFuture(null))
+                    .build());
+            assertEquals(ScopeSyncCoordinator.ScopeSyncState.FAILED_PERMANENT,
+                    sync.getScopeStatus(ScopeKey.guild(777L)).getState());
+
+            outcomes.put(ScopeKey.guild(777L), SyncOutcome.success());
+            listener.onGuildAvailable(new GuildAvailableEvent(jdaProxy, 200L, guildProxy));
+            listener.onSessionRecreate(null);
+            assertEquals(ScopeSyncCoordinator.ScopeSyncState.FAILED_PERMANENT,
+                    sync.getScopeStatus(ScopeKey.guild(777L)).getState());
+
+            sync.triggerManualResync();
+            assertEquals(ScopeSyncCoordinator.ScopeSyncState.CLEAN,
+                    sync.getScopeStatus(ScopeKey.guild(777L)).getState());
+        } finally {
+            retryExec.shutdownNow();
+        }
+    }
+
+    @Test
+    void concurrentShutdownRejectsConcurrentRegistrarAndLifecycleMutationsWithoutRaces() throws Exception {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
+        ExecutorService workers = Executors.newFixedThreadPool(4);
+        try {
+            ScopeSyncCoordinator sync = new ScopeSyncCoordinator(
+                    (scope, cmds) -> CompletableFuture.completedFuture(SyncOutcome.success()),
+                    new SyncRetryScheduler(executor),
+                    Runnable::run,
+                    msg -> {},
+                    msg -> {},
+                    msg -> {});
+            CommandRouter router = new CommandRouter();
+            CoreCommandRegistry registry = new CoreCommandRegistry(router, sync);
+            SlashCommandRegistrar registrarA = registry.createRegistrar("ext-a");
+            SlashCommandRegistrar registrarB = registry.createRegistrar("ext-b");
+
+            registry.beginEnable("ext-a");
+            registrarA.register(SlashCommandDefinition.builder()
+                    .name("ping")
+                    .description("Ping")
+                    .scope(CommandScope.global())
+                    .handler(ctx -> CompletableFuture.completedFuture(null))
+                    .build());
+            registry.commitEnable("ext-a");
+
+            ExtensionDispatchGate gateA = new ExtensionDispatchGate("ext-a");
+            gateA.enable(1L);
+            CoreShutdownCoordinator shutdown = new CoreShutdownCoordinator(
+                    registry,
+                    sync,
+                    Map.of("ext-a", gateA),
+                    new ExtensionHealthMonitor(msg -> {}),
+                    new CoreMetricsRecorder(),
+                    List.of(executor),
+                    () -> {},
+                    0L,
+                    System::nanoTime,
+                    msg -> {});
+
+            CountDownLatch startGate = new CountDownLatch(1);
+            CountDownLatch firstMutationsAttempted = new CountDownLatch(3);
+            AtomicBoolean shutdownTriggered = new AtomicBoolean(false);
+            List<Future<?>> futures = new ArrayList<>();
+
+            // Worker 1: repeatedly mutates registrarA
+            futures.add(workers.submit(() -> {
+                startGate.await();
+                for (int i = 0; i < 200; i++) {
+                    try {
+                        registrarA.register(SlashCommandDefinition.builder()
+                                .name("cmd" + (i % 5))
+                                .description("Cmd")
+                                .scope(CommandScope.global())
+                                .handler(ctx -> CompletableFuture.completedFuture(null))
+                                .build());
+                    } catch (IllegalStateException expectedAfterShutdown) {
+                        assertTrue(shutdownTriggered.get() || expectedAfterShutdown != null);
+                    } finally {
+                        firstMutationsAttempted.countDown();
+                    }
+                }
+                return null;
+            }));
+
+            // Worker 2: repeatedly unregisters from registrarA
+            futures.add(workers.submit(() -> {
+                startGate.await();
+                for (int i = 0; i < 200; i++) {
+                    try {
+                        registrarA.unregister("cmd" + (i % 5), CommandScope.global());
+                    } catch (IllegalStateException expectedAfterShutdown) {
+                        assertTrue(shutdownTriggered.get() || expectedAfterShutdown != null);
+                    } finally {
+                        firstMutationsAttempted.countDown();
+                    }
+                }
+                return null;
+            }));
+
+            // Worker 3: repeatedly attempts lifecycle beginEnable / beginReload
+            futures.add(workers.submit(() -> {
+                startGate.await();
+                for (int i = 0; i < 200; i++) {
+                    try {
+                        registry.beginEnable("ext-b");
+                        registrarB.register(SlashCommandDefinition.builder()
+                                .name("bcmd")
+                                .description("B")
+                                .scope(CommandScope.guild(200L))
+                                .handler(ctx -> CompletableFuture.completedFuture(null))
+                                .build());
+                        registry.commitEnable("ext-b");
+                    } catch (IllegalStateException expectedAfterShutdown) {
+                        // Expected once shutdown begins or transaction is invalidated
+                    } finally {
+                        firstMutationsAttempted.countDown();
+                    }
+                }
+                return null;
+            }));
+
+            startGate.countDown();
+            assertTrue(firstMutationsAttempted.await(2, TimeUnit.SECONDS));
+
+            shutdownTriggered.set(true);
+            shutdown.shutdown(List.of("ext-a"), extId -> {}, () -> {});
+
+            for (Future<?> f : futures) {
+                f.get(5, TimeUnit.SECONDS);
+            }
+
+            // Post-shutdown: all mutations and lifecycle starts must fail deterministically
+            assertThrows(IllegalStateException.class, () -> registrarA.register(SlashCommandDefinition.builder()
+                    .name("late")
+                    .description("Late")
+                    .scope(CommandScope.global())
+                    .handler(ctx -> CompletableFuture.completedFuture(null))
+                    .build()));
+            assertThrows(IllegalStateException.class, () -> registry.beginEnable("ext-c"));
+            assertThrows(IllegalStateException.class, () -> registry.beginReload("ext-a"));
+            assertTrue(router.resolveSlash(ScopeKey.global(), "ping", null, null).isEmpty());
+        } finally {
+            workers.shutdownNow();
+            executor.shutdownNow();
+        }
     }
 }

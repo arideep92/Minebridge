@@ -51,6 +51,9 @@ import java.util.Set;
  */
 public final class InteractionContextMapper {
 
+    private static final long MIN_SAFE_INTEGER = -9_007_199_254_740_991L;
+    private static final long MAX_SAFE_INTEGER = 9_007_199_254_740_991L;
+
     private InteractionContextMapper() {
     }
 
@@ -105,6 +108,30 @@ public final class InteractionContextMapper {
             CommandAutoCompleteInteraction event,
             CommandScope scope,
             AutocompleteResponder responder) {
+        return tryMapAutocompleteContext(event, scope, responder)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Invalid focused autocomplete value for option '" + event.getFocusedOption().getName() + "'"));
+    }
+
+    public static Optional<AutocompleteContext> tryMapAutocompleteContext(
+            CommandAutoCompleteInteraction event,
+            CommandScope scope,
+            AutocompleteResponder responder) {
+        AutoCompleteQuery focusedQuery = event.getFocusedOption();
+        Optional<FocusedOptionValue> focusedOpt = tryMapFocusedOption(
+                focusedQuery.getName(), focusedQuery.getType(), focusedQuery.getValue());
+        if (focusedOpt.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(buildAutocompleteContext(event, scope, responder, focusedQuery, focusedOpt.get()));
+    }
+
+    private static AutocompleteContext buildAutocompleteContext(
+            CommandAutoCompleteInteraction event,
+            CommandScope scope,
+            AutocompleteResponder responder,
+            AutoCompleteQuery focusedQuery,
+            FocusedOptionValue focused) {
         long interactionId = event.getIdLong();
         String commandName = event.getName();
         Optional<String> subGroup = Optional.ofNullable(event.getSubcommandGroup());
@@ -121,9 +148,6 @@ public final class InteractionContextMapper {
                 : Optional.empty();
         Optional<DiscordLocale> guildLocale = guildLocaleTag.flatMap(InteractionContextMapper::parseKnownLocale);
         Instant createdAt = event.getTimeCreated().toInstant();
-
-        AutoCompleteQuery focusedQuery = event.getFocusedOption();
-        FocusedOptionValue focused = mapFocusedOption(focusedQuery);
 
         Map<String, CommandOptionValue> entered = new LinkedHashMap<>();
         for (OptionMapping mapping : event.getOptions()) {
@@ -154,35 +178,42 @@ public final class InteractionContextMapper {
                 immutableEntered);
     }
 
-    private static FocusedOptionValue mapFocusedOption(AutoCompleteQuery query) {
-        String name = query.getName();
-        return switch (query.getType()) {
+    private static Optional<FocusedOptionValue> tryMapFocusedOption(AutoCompleteQuery query) {
+        return tryMapFocusedOption(query.getName(), query.getType(), query.getValue());
+    }
+
+    static Optional<FocusedOptionValue> tryMapFocusedOption(String name, OptionType type, String rawValue) {
+        return switch (type) {
             case INTEGER -> {
-                long parsed = 0L;
-                try {
-                    if (!query.getValue().isBlank()) {
-                        parsed = Long.parseLong(query.getValue().trim());
-                    }
-                } catch (NumberFormatException ignored) {
-                    parsed = 0L;
+                if (rawValue == null || rawValue.isBlank()) {
+                    yield Optional.of(new FocusedOptionValue.IntegerFocusedValue(name, 0L));
                 }
-                yield new FocusedOptionValue.IntegerFocusedValue(name, parsed);
+                try {
+                    long candidate = Long.parseLong(rawValue.trim());
+                    if (candidate < MIN_SAFE_INTEGER || candidate > MAX_SAFE_INTEGER) {
+                        yield Optional.empty();
+                    }
+                    yield Optional.of(new FocusedOptionValue.IntegerFocusedValue(name, candidate));
+                } catch (NumberFormatException ignored) {
+                    yield Optional.empty();
+                }
             }
             case NUMBER -> {
-                double parsed = 0.0d;
-                try {
-                    if (!query.getValue().isBlank()) {
-                        double candidate = Double.parseDouble(query.getValue().trim());
-                        if (Double.isFinite(candidate)) {
-                            parsed = candidate;
-                        }
-                    }
-                } catch (NumberFormatException ignored) {
-                    parsed = 0.0d;
+                if (rawValue == null || rawValue.isBlank()) {
+                    yield Optional.of(new FocusedOptionValue.NumberFocusedValue(name, 0.0d));
                 }
-                yield new FocusedOptionValue.NumberFocusedValue(name, parsed);
+                try {
+                    double candidate = Double.parseDouble(rawValue.trim());
+                    if (!Double.isFinite(candidate)) {
+                        yield Optional.empty();
+                    }
+                    yield Optional.of(new FocusedOptionValue.NumberFocusedValue(name, candidate));
+                } catch (NumberFormatException ignored) {
+                    yield Optional.empty();
+                }
             }
-            default -> new FocusedOptionValue.StringFocusedValue(name, query.getValue());
+            default -> Optional.of(new FocusedOptionValue.StringFocusedValue(
+                    name, rawValue != null ? rawValue : ""));
         };
     }
 
