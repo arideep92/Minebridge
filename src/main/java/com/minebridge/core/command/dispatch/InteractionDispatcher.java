@@ -51,6 +51,12 @@ public final class InteractionDispatcher {
     public static final long AUTOCOMPLETE_SAFETY_MARGIN_NANOS = 500_000_000L;
     public static final long SLASH_ACK_DEADLINE_NANOS = 3_000_000_000L;
 
+    /**
+     * How far before the Discord initial-response deadline Core fires its safety defer.
+     * Mirrors {@link AckAssurance#SLASH_ACK_SAFETY_MARGIN_NANOS}.
+     */
+    private static final long ACK_ASSURANCE_MARGIN_NANOS = AckAssurance.SLASH_ACK_SAFETY_MARGIN_NANOS;
+
     public interface EmergencyResponder {
         void sendUnavailable();
 
@@ -73,6 +79,18 @@ public final class InteractionDispatcher {
         default void onHandlerTimeout(String extensionId, boolean autocomplete, long durationNanos) {}
 
         default void onDeliveryFailure(String extensionId, boolean autocomplete, InteractionFailureReason reason) {}
+
+        /**
+         * Called when Core had to acknowledge an interaction on the owning extension's behalf
+         * because the handler missed Discord's initial-response deadline.
+         */
+        default void onAckAssuranceUsed(String extensionId, boolean autocomplete) {}
+
+        /**
+         * Called when Core's safety acknowledgement could not help because Discord's
+         * initial-response deadline had already elapsed.
+         */
+        default void onAckAssuranceDeadlineElapsed(String extensionId, boolean autocomplete) {}
     }
 
     public interface SlashRequest {
@@ -151,6 +169,7 @@ public final class InteractionDispatcher {
     private final LongSupplier nanoTimeSource;
     private final Map<String, ExtensionDispatchGate> gates = new ConcurrentHashMap<>();
     private final Set<InFlightExecution> activeExecutions = ConcurrentHashMap.newKeySet();
+    private final AckAssurance ackAssurance;
     private volatile boolean detachedOnShutdown;
     private volatile DispatchObserver observer = DispatchObserver.NOOP;
 
@@ -158,6 +177,7 @@ public final class InteractionDispatcher {
         final CompletionStage<Void> stage;
         final AtomicBoolean observationFinished;
         volatile ScheduledFuture<?> timeoutTask;
+        volatile ScheduledFuture<?> ackSafetyTask;
 
         InFlightExecution(CompletionStage<Void> stage, AtomicBoolean observationFinished) {
             this.stage = stage;
@@ -199,6 +219,22 @@ public final class InteractionDispatcher {
         }
         this.slashTimeoutNanos = slashTimeoutNanos;
         this.nanoTimeSource = Objects.requireNonNull(nanoTimeSource, "nanoTimeSource must not be null");
+        this.ackAssurance = new AckAssurance(this::reportAckAssuranceOutcome);
+    }
+
+    private void reportAckAssuranceOutcome(
+            AckAssurance.Outcome outcome, String operationLabel, String extensionId) {
+        switch (outcome) {
+            case ACKNOWLEDGED_BY_CORE -> {
+                // The handler missed Discord's deadline; Core preserved the interaction.
+                observer.onAckAssuranceUsed(extensionId, false);
+            }
+            case DEADLINE_ELAPSED -> observer.onAckAssuranceDeadlineElapsed(extensionId, false);
+            default -> {
+                // ALREADY_ACKNOWLEDGED, RACE_LOST and FAILED need no report: either the
+                // handler owns the response, or nothing could have been delivered.
+            }
+        }
     }
 
     public void setObserver(DispatchObserver observer) {
@@ -227,6 +263,14 @@ public final class InteractionDispatcher {
                     task.cancel(false);
                 } catch (RuntimeException ignored) {
                     // Best-effort timeout cancellation during shutdown
+                }
+            }
+            ScheduledFuture<?> safetyTask = exec.ackSafetyTask;
+            if (safetyTask != null) {
+                try {
+                    safetyTask.cancel(false);
+                } catch (RuntimeException ignored) {
+                    // Best-effort ACK-safety cancellation during shutdown
                 }
             }
             bestEffortCancel(exec.stage);
@@ -475,12 +519,16 @@ public final class InteractionDispatcher {
         }
 
         ExtensionDispatchGate.AdmissionPermit permit = admission.permit();
+        String componentLabel = parsed.localId();
         try {
             slashExecutor.execute(() -> executeInteractiveStage(
                     route.extensionId(),
                     responder,
                     permit,
-                    () -> invoker.invoke(route, parsed.localId())));
+                    () -> invoker.invoke(route, parsed.localId()),
+                    nanoTimeSource.getAsLong(),
+                    receivedNanos + SLASH_ACK_DEADLINE_NANOS,
+                    componentLabel));
         } catch (RejectedExecutionException rejected) {
             permit.release();
             observer.onRejected(route.extensionId(), false, ExtensionDispatchGate.RejectionReason.BUSY);
@@ -502,7 +550,9 @@ public final class InteractionDispatcher {
                 responder,
                 permit,
                 () -> route.handler().handle(context),
-                startNanos);
+                startNanos,
+                request.receivedNanos() + SLASH_ACK_DEADLINE_NANOS,
+                request.commandName());
     }
 
     private void executeInteractiveStage(
@@ -510,7 +560,8 @@ public final class InteractionDispatcher {
             InteractionResponder responder,
             ExtensionDispatchGate.AdmissionPermit permit,
             java.util.function.Supplier<CompletionStage<Void>> handlerCall) {
-        executeInteractiveStage(extensionId, responder, permit, handlerCall, nanoTimeSource.getAsLong());
+        executeInteractiveStage(extensionId, responder, permit, handlerCall,
+                nanoTimeSource.getAsLong(), 0L, "<slash>");
     }
 
     private void executeInteractiveStage(
@@ -518,7 +569,9 @@ public final class InteractionDispatcher {
             InteractionResponder responder,
             ExtensionDispatchGate.AdmissionPermit permit,
             java.util.function.Supplier<CompletionStage<Void>> handlerCall,
-            long startNanos) {
+            long startNanos,
+            long ackDeadlineNanos,
+            String operationLabel) {
         if (responder instanceof CoreInteractionResponder coreResponder) {
             coreResponder.bindExtensionId(extensionId);
             coreResponder.setDeliveryFailureObserver(
@@ -574,8 +627,31 @@ public final class InteractionDispatcher {
             }
         }, slashTimeoutNanos, TimeUnit.NANOSECONDS);
         execution.timeoutTask = timeoutTask;
+
+        // ACK assurance: if the handler has not acknowledged before Discord's deadline, Core
+        // defers ephemerally on its behalf so the interaction is not lost to Discord 10062.
+        // This is a no-op whenever the handler already acknowledged in time.
+        long safetyDelayNanos = (ackDeadlineNanos - ACK_ASSURANCE_MARGIN_NANOS)
+                - nanoTimeSource.getAsLong();
+        if (ackDeadlineNanos > 0L && safetyDelayNanos > 0L) {
+            execution.ackSafetyTask = timeoutScheduler.schedule(() -> {
+                if (detachedOnShutdown) {
+                    return;
+                }
+                try {
+                    ackAssurance.trySafetyDefer(responder, operationLabel, extensionId);
+                } catch (RuntimeException ignored) {
+                    // The safety defer must never destabilise dispatch.
+                }
+            }, safetyDelayNanos, TimeUnit.NANOSECONDS);
+        }
+
         if (detachedOnShutdown) {
             timeoutTask.cancel(false);
+            ScheduledFuture<?> safety = execution.ackSafetyTask;
+            if (safety != null) {
+                safety.cancel(false);
+            }
             activeExecutions.remove(execution);
             observationFinished.compareAndSet(false, true);
             bestEffortCancel(stage);
@@ -585,6 +661,10 @@ public final class InteractionDispatcher {
         stage.whenComplete((ignored, error) -> {
             activeExecutions.remove(execution);
             timeoutTask.cancel(false);
+            ScheduledFuture<?> safetyOnCompletion = execution.ackSafetyTask;
+            if (safetyOnCompletion != null) {
+                safetyOnCompletion.cancel(false);
+            }
             permit.release();
             long elapsed = nanoTimeSource.getAsLong() - startNanos;
             if (detachedOnShutdown || !observationFinished.compareAndSet(false, true)) {
@@ -672,8 +752,33 @@ public final class InteractionDispatcher {
             }
         }, remainingNanos, TimeUnit.NANOSECONDS);
         execution.timeoutTask = timeoutTask;
+
+        // Autocomplete cannot be deferred like a slash command, but it MUST be answered
+        // within the deadline. Reply with empty choices before Discord expires the token.
+        long autocompleteSafetyDelayNanos = (ackDeadlineNanos - ACK_ASSURANCE_MARGIN_NANOS)
+                - nanoTimeSource.getAsLong();
+        if (autocompleteSafetyDelayNanos > 0L) {
+            execution.ackSafetyTask = timeoutScheduler.schedule(() -> {
+                if (detachedOnShutdown) {
+                    return;
+                }
+                if (responder.getAcknowledgementState() == AcknowledgementState.PENDING
+                        && responder.getAckDeadlineState() == AckDeadlineState.WITHIN_DEADLINE) {
+                    try {
+                        responder.respond(List.of());
+                    } catch (RuntimeException ignored) {
+                        // Handler already replied or deadline raced ahead; nothing to do.
+                    }
+                }
+            }, autocompleteSafetyDelayNanos, TimeUnit.NANOSECONDS);
+        }
+
         if (detachedOnShutdown) {
             timeoutTask.cancel(false);
+            ScheduledFuture<?> safety = execution.ackSafetyTask;
+            if (safety != null) {
+                safety.cancel(false);
+            }
             activeExecutions.remove(execution);
             observationFinished.compareAndSet(false, true);
             bestEffortCancel(stage);
@@ -682,6 +787,10 @@ public final class InteractionDispatcher {
         stage.whenComplete((ignored, error) -> {
             activeExecutions.remove(execution);
             timeoutTask.cancel(false);
+            ScheduledFuture<?> safetyOnCompletion = execution.ackSafetyTask;
+            if (safetyOnCompletion != null) {
+                safetyOnCompletion.cancel(false);
+            }
             permit.release();
             long elapsed = nanoTimeSource.getAsLong() - startNanos;
             if (detachedOnShutdown || !observationFinished.compareAndSet(false, true)) {
@@ -699,23 +808,53 @@ public final class InteractionDispatcher {
         });
     }
 
+    /**
+     * Delivers a user-facing fallback message, never issuing a second initial
+     * acknowledgement. Reports whether the fallback actually reached the user so callers can
+     * distinguish "message delivered" from "interaction was already terminal".
+     */
     private void sendSlashFallbackIfPermitted(InteractionResponder responder, String message) {
         AcknowledgementState state = responder.getAcknowledgementState();
-        if (state == AcknowledgementState.PENDING
-                && responder.getAckDeadlineState() == AckDeadlineState.WITHIN_DEADLINE) {
-            try {
-                responder.reply(CommandReply.text(message), ResponseVisibility.EPHEMERAL);
-            } catch (IllegalStateException ignored) {
-                // Concurrent ACK or deadline elapsed
-            }
-        } else if ((state == AcknowledgementState.DEFERRED_PUBLIC
-                || state == AcknowledgementState.DEFERRED_EPHEMERAL)
-                && responder.getTokenState() == TokenState.ACTIVE) {
-            try {
-                responder.editOriginal(CommandReply.text(message));
-            } catch (IllegalStateException ignored) {
-                // Concurrent edit or token expired
-            }
+        switch (state) {
+            case PENDING:
+                if (responder.getAckDeadlineState() == AckDeadlineState.WITHIN_DEADLINE) {
+                    try {
+                        responder.reply(CommandReply.text(message), ResponseVisibility.EPHEMERAL);
+                    } catch (IllegalStateException ignored) {
+                        // Concurrent ACK or deadline elapsed: the handler owns the response.
+                    }
+                }
+                // Deadline already elapsed: the token is invalid and no reply is possible.
+                return;
+            case INITIAL_ACK_IN_FLIGHT:
+                // An initial acknowledgement is in flight. Issuing another would be a second
+                // initial ACK, which Discord always rejects. Nothing safe can be delivered here.
+                return;
+            case DEFERRED_PUBLIC:
+            case DEFERRED_EPHEMERAL:
+            case DEFERRED_EDIT:
+                if (responder.getTokenState() == TokenState.ACTIVE) {
+                    try {
+                        responder.editOriginal(CommandReply.text(message));
+                    } catch (IllegalStateException ignored) {
+                        // Concurrent edit or token expired: message cannot be delivered.
+                    }
+                }
+                return;
+            case UNCERTAIN:
+                // Best-effort recovery only when Discord has not said the token is dead.
+                if (responder.getTokenState() != TokenState.DISCORD_EXPIRED
+                        && responder.getTokenState() != TokenState.LOCALLY_EXPIRED) {
+                    try {
+                        responder.editOriginal(CommandReply.text(message));
+                    } catch (IllegalStateException ignored) {
+                        // State forbids editing.
+                    }
+                }
+                return;
+            default:
+                // REPLIED, MODAL_SHOWN, DELETED: a response already exists.
+                return;
         }
     }
 

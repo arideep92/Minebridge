@@ -19,6 +19,7 @@ import com.minebridge.core.command.dispatch.ExtensionDispatchGate;
 import com.minebridge.core.command.dispatch.InteractionDeduplicator;
 import com.minebridge.core.command.dispatch.InteractionDispatcher;
 import com.minebridge.core.command.resilience.CoreMetricsRecorder;
+import com.minebridge.core.command.resilience.InteractionFailureClassifier;
 import com.minebridge.core.command.resilience.CoreShutdownCoordinator;
 import com.minebridge.core.command.resilience.DiagnosticContext;
 import com.minebridge.core.command.resilience.DiscordRecoveryListener;
@@ -50,6 +51,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -152,11 +154,17 @@ public final class CommandSubsystem {
         this.metrics = new CoreMetricsRecorder();
         this.healthMonitor = new ExtensionHealthMonitor(this.warnLogger);
 
-        this.syncRetryExecutor = Executors.newSingleThreadScheduledExecutor(daemonFactory("MineBridge-SyncRetry"));
-        this.syncDispatchExecutor = Executors.newSingleThreadExecutor(daemonFactory("MineBridge-SyncDispatch"));
-        this.slashExecutor = Executors.newCachedThreadPool(daemonFactory("MineBridge-Slash"));
-        this.autocompleteExecutor = Executors.newCachedThreadPool(daemonFactory("MineBridge-Autocomplete"));
-        this.timeoutScheduler = Executors.newSingleThreadScheduledExecutor(daemonFactory("MineBridge-Timeout"));
+        AtomicInteger threadCounter = new AtomicInteger(1);
+        this.syncRetryExecutor = Executors.newSingleThreadScheduledExecutor(
+                daemonFactory("MineBridge-SyncRetry", threadCounter, this::reportUncaughtThreadFailure));
+        this.syncDispatchExecutor = Executors.newSingleThreadExecutor(
+                daemonFactory("MineBridge-SyncDispatch", threadCounter, this::reportUncaughtThreadFailure));
+        this.slashExecutor = Executors.newCachedThreadPool(
+                daemonFactory("MineBridge-Slash", threadCounter, this::reportUncaughtThreadFailure));
+        this.autocompleteExecutor = Executors.newCachedThreadPool(
+                daemonFactory("MineBridge-Autocomplete", threadCounter, this::reportUncaughtThreadFailure));
+        this.timeoutScheduler = Executors.newSingleThreadScheduledExecutor(
+                daemonFactory("MineBridge-Timeout", threadCounter, this::reportUncaughtThreadFailure));
 
         this.retryScheduler = new SyncRetryScheduler(syncRetryExecutor);
         DiscordCommandSyncAdapter syncAdapter = customSyncAdapter != null
@@ -289,8 +297,9 @@ public final class CommandSubsystem {
                 gate.markDisabled();
                 healthMonitor.recordEnableFailure(extId);
                 metrics.recordLifecycleFailure(extId);
-                warnLogger.accept("[extensionId=" + extId + " gen=" + generation
-                        + "] Failed to enable extension: " + DiagnosticContext.redact(t.getMessage()));
+                // One extension's startup failure is isolated, but the failure itself must be
+                // reported with extension identity and its full stack trace, not just the message.
+                reportLifecycleFailure(extId, "enable", generation, t);
             }
         }
 
@@ -328,8 +337,7 @@ public final class CommandSubsystem {
                 managed.gate.finishReload();
                 healthMonitor.recordReloadFailureWithRollback(extId);
                 metrics.recordLifecycleFailure(extId);
-                warnLogger.accept("[extensionId=" + extId + " gen=" + nextGeneration
-                        + "] Extension reload failed; rolled back: " + DiagnosticContext.redact(t.getMessage()));
+                reportLifecycleFailure(extId, "reload; rolled back", nextGeneration, t);
             }
         }
     }
@@ -424,13 +432,33 @@ public final class CommandSubsystem {
         return new CoreExtensionContext(api, descriptor, extDir, extLogger, registrar, componentRegistrar);
     }
 
-    private static ThreadFactory daemonFactory(String prefix) {
-        AtomicInteger counter = new AtomicInteger(1);
+    /**
+     * Builds a daemon thread factory whose threads report any uncaught asynchronous failure
+     * at a single Core boundary. Without this, an exception escaping a submitted task would
+     * be lost to the default uncaught handler.
+     */
+    private static ThreadFactory daemonFactory(
+            String prefix, AtomicInteger counter, Consumer<Throwable> uncaughtReporter) {
         return runnable -> {
             Thread t = new Thread(runnable, prefix + "-" + counter.getAndIncrement());
             t.setDaemon(true);
+            t.setUncaughtExceptionHandler((thread, error) -> uncaughtReporter.accept(error));
             return t;
         };
+    }
+
+    /**
+     * Reports an exception that escaped a Core-executed task. The full stack trace is
+     * retained because an uncaught asynchronous failure is never an expected outcome.
+     */
+    private void reportUncaughtThreadFailure(Throwable error) {
+        if (error == null) {
+            warnLogger.accept("[stage=ASYNC category=CORE_INTERNAL_ERROR] Uncaught task failure"
+                    + " with no throwable");
+            return;
+        }
+        warnLogger.accept("[stage=ASYNC category=CORE_INTERNAL_ERROR] Uncaught task failure: "
+                + DiagnosticContext.redactedStackTrace(error));
     }
 
     private static final class ManagedExtension {
@@ -470,10 +498,7 @@ public final class CommandSubsystem {
         public void onHandlerFailure(String extensionId, boolean autocomplete, Throwable error, long durationNanos) {
             healthMonitor.recordHandlerFailure(extensionId);
             metrics.recordHandlerFailure(extensionId);
-            String msg = error != null ? error.getMessage() : "unknown error";
-            warnLogger.accept(DiagnosticContext.formatInteraction(
-                    0L, extensionId, autocomplete ? "<autocomplete>" : "<slash>",
-                    ScopeKey.global(), 0L, "Handler failure: " + msg));
+            reportFailure(extensionId, autocomplete, error, durationNanos);
         }
 
         @Override
@@ -482,12 +507,93 @@ public final class CommandSubsystem {
             metrics.recordHandlerTimeout(extensionId);
             warnLogger.accept(DiagnosticContext.formatInteraction(
                     0L, extensionId, autocomplete ? "<autocomplete>" : "<slash>",
-                    ScopeKey.global(), 0L, "Handler timed out after " + durationNanos + "ns"));
+                    ScopeKey.global(), 0L,
+                    "Handler timed out after " + TimeUnit.NANOSECONDS.toMillis(durationNanos)
+                    + "ms [category=" + InteractionFailureClassifier.Category.HANDLER_TIMEOUT
+                    + "]"));
+        }
+
+        @Override
+        public void onAckAssuranceUsed(String extensionId, boolean autocomplete) {
+            // The extension's handler missed Discord's deadline; Core preserved the
+            // interaction. Report it once so operators can identify slow handlers.
+            warnLogger.accept(DiagnosticContext.formatInteraction(
+                    0L, extensionId, autocomplete ? "<autocomplete>" : "<slash>",
+                    ScopeKey.global(), 0L,
+                    "Handler did not acknowledge within Discord's deadline; Core deferred"
+                    + " as ephemeral to prevent Discord 10062 [stage=SAFETY_DEFER"
+                    + " category=HANDLER_TIMEOUT]"));
+        }
+
+        @Override
+        public void onAckAssuranceDeadlineElapsed(String extensionId, boolean autocomplete) {
+            warnLogger.accept(DiagnosticContext.formatInteraction(
+                    0L, extensionId, autocomplete ? "<autocomplete>" : "<slash>",
+                    ScopeKey.global(), 0L,
+                    "Interaction deadline elapsed before the handler acknowledged; it is"
+                    + " no longer deliverable [stage=SAFETY_DEFER"
+                    + " category=INTERACTION_EXPIRED]"));
         }
 
         @Override
         public void onDeliveryFailure(String extensionId, boolean autocomplete, InteractionFailureReason reason) {
             metrics.recordDeliveryFailure(extensionId, reason);
+            warnLogger.accept(DiagnosticContext.formatInteraction(
+                    0L, extensionId, autocomplete ? "<autocomplete>" : "<slash>",
+                    ScopeKey.global(), 0L,
+                    "Interaction delivery failed [category="
+                    + InteractionFailureClassifier.categoryOfReason(reason) + "]"));
+        }
+
+        private void reportFailure(
+                String extensionId, boolean autocomplete, Throwable error, long durationNanos) {
+            InteractionFailureClassifier.Category category =
+                    InteractionFailureClassifier.categoryOf(error);
+            StringBuilder context = new StringBuilder();
+            context.append("stage=").append(autocomplete ? "AUTOCOMPLETE" : "SLASH");
+            context.append(" elapsedMs=").append(TimeUnit.NANOSECONDS.toMillis(durationNanos));
+            context.append(" category=").append(category);
+
+            if (InteractionFailureClassifier.retainsStackTrace(category)) {
+                // Unexpected/internal failures must keep their stack trace for diagnosis.
+                if (error != null) {
+                    parentLogger.log(
+                            java.util.logging.Level.WARNING,
+                            DiagnosticContext.formatInteraction(
+                                    0L, extensionId, autocomplete ? "<autocomplete>" : "<slash>",
+                                    ScopeKey.global(), 0L, "Handler failure: " + context),
+                            error);
+                } else {
+                    warnLogger.accept(DiagnosticContext.formatInteraction(
+                            0L, extensionId, autocomplete ? "<autocomplete>" : "<slash>",
+                            ScopeKey.global(), 0L, "Handler failure: " + context));
+                }
+                return;
+            }
+
+            String message = error != null ? error.getClass().getSimpleName()
+                    + ": " + DiagnosticContext.redact(error.getMessage()) : "unknown error";
+            warnLogger.accept(DiagnosticContext.formatInteraction(
+                    0L, extensionId, autocomplete ? "<autocomplete>" : "<slash>",
+                    ScopeKey.global(), 0L, "Handler failure: " + message + " " + context));
+        }
+    }
+
+    /**
+     * Reports an extension lifecycle failure at a single boundary with its stack trace and
+     * safe diagnostic context. Nothing sensitive is logged.
+     */
+    private void reportLifecycleFailure(
+            String extensionId, String phase, long generation, Throwable error) {
+        String context = "[extensionId=" + extensionId + " gen=" + generation
+                + " stage=LIFECYCLE category=EXTENSION_FAILURE phase=" + phase + "]";
+        if (error != null) {
+            parentLogger.log(
+                    java.util.logging.Level.WARNING,
+                    context + " Failed to " + phase + " extension",
+                    error);
+        } else {
+            warnLogger.accept(context + " Failed to " + phase + " extension (no throwable)");
         }
     }
 

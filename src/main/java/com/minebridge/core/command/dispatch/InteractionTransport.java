@@ -26,7 +26,10 @@ public interface InteractionTransport {
             UNKNOWN_MESSAGE_10008,
             UNKNOWN_INTERACTION_10062,
             DEFINITIVE_4XX,
-            AMBIGUOUS_FAILURE
+            AMBIGUOUS_FAILURE,
+            RATE_LIMITED,
+            PERMISSION_DENIED,
+            NETWORK_FAILURE
         }
 
         public static TransportResult success() {
@@ -46,6 +49,21 @@ public interface InteractionTransport {
         public static TransportResult definitiveError(String message, Throwable cause) {
             return new TransportResult(
                     Status.DEFINITIVE_4XX, InteractionFailureReason.DISCORD_API_ERROR, message, cause);
+        }
+
+        public static TransportResult rateLimited(String message, Throwable cause) {
+            return new TransportResult(
+                    Status.RATE_LIMITED, InteractionFailureReason.RATE_LIMITED, message, cause);
+        }
+
+        public static TransportResult permissionDenied(String message, Throwable cause) {
+            return new TransportResult(
+                    Status.PERMISSION_DENIED, InteractionFailureReason.PERMISSION_OR_ACCESS_FAILURE, message, cause);
+        }
+
+        public static TransportResult networkFailure(String message, Throwable cause) {
+            return new TransportResult(
+                    Status.NETWORK_FAILURE, InteractionFailureReason.NETWORK_OR_TRANSPORT_FAILURE, message, cause);
         }
 
         public static TransportResult ambiguousFailure(String message, Throwable cause) {

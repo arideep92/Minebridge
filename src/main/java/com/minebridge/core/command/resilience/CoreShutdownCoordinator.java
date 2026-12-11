@@ -124,12 +124,17 @@ public final class CoreShutdownCoordinator {
         detachAndCancelStragglers.run();
 
         // 6. Invoke extension disable callbacks and clear local command registrations.
+        List<String> extDisableFailures = new ArrayList<>();
         for (String extensionId : new ArrayList<>(extensionOrder)) {
             try {
                 disableCallback.disable(extensionId);
             } catch (Throwable t) {
                 metrics.recordLifecycleFailure(extensionId);
-                warnLogger.accept("Extension '" + extensionId + "' threw during disable: " + t.getMessage());
+                // Report with the full stack trace, not just the message.
+                extDisableFailures.add(
+                        "[extensionId=" + extensionId + " stage=DISABLE"
+                        + " category=EXTENSION_FAILURE] Threw during disable: "
+                        + DiagnosticContext.redactedStackTrace(t));
             }
             healthMonitor.recordDisable(extensionId);
             ExtensionDispatchGate gate = gates.get(extensionId);
@@ -137,20 +142,22 @@ public final class CoreShutdownCoordinator {
                 gate.markDisabled();
             }
         }
+        extDisableFailures.forEach(warnLogger);
         registry.clearAllOnShutdown();
         if (compReg != null) {
             compReg.clearAllOnShutdown();
         }
 
-        // 7. Shut down Core executors and close JDA resources.
-        for (ExecutorService executor : executors) {
-            executor.shutdownNow();
-            try {
-                executor.awaitTermination(250L, TimeUnit.MILLISECONDS);
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-            }
-        }
+        // 7. Shut down Core executors against ONE shared wall-clock budget, then close JDA.
+        //    A per-group deadline prevents N executors from multiplying the worst-case wait.
+        long executorBudgetNanos = Math.min(
+            gracePeriodNanos,
+            TimeUnit.MILLISECONDS.toNanos(ExecutorShutdownHelper.DEFAULT_TOTAL_WAIT_MILLIS));
+        boolean allExecutorsTerminated = ExecutorShutdownHelper.awaitAllShutdown(
+            executors,
+            executorBudgetNanos,
+            nanoTimeSource,
+            warnLogger);
         try {
             jdaShutdownAction.run();
         } catch (Throwable t) {
@@ -161,6 +168,9 @@ public final class CoreShutdownCoordinator {
         metrics.recordShutdownDrain(drainDurationNanos, stragglers);
         if (!stragglers.isEmpty()) {
             warnLogger.accept("Incomplete shutdown drain after grace period; stragglers by extension: " + stragglers);
+        }
+        if (!allExecutorsTerminated) {
+            warnLogger.accept("Incomplete shutdown: at least one Core executor did not terminate within the budget");
         }
 
         return Collections.unmodifiableMap(stragglers);

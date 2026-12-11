@@ -6,6 +6,8 @@ import com.minebridge.api.command.ResponseVisibility;
 import com.minebridge.api.component.ModalDefinition;
 import com.minebridge.core.command.component.JdaComponentSerializer;
 import net.dv8tion.jda.api.exceptions.ErrorResponseException;
+import net.dv8tion.jda.api.exceptions.PermissionException;
+import net.dv8tion.jda.api.exceptions.RateLimitedException;
 import net.dv8tion.jda.api.interactions.InteractionHook;
 import net.dv8tion.jda.api.interactions.callbacks.IMessageEditCallback;
 import net.dv8tion.jda.api.interactions.callbacks.IModalCallback;
@@ -23,6 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Non-blocking JDA {@link InteractionTransport} using {@code RestAction#queue}.
@@ -160,14 +163,36 @@ public final class JdaInteractionTransport implements InteractionTransport {
         return hook;
     }
 
+    /**
+     * Bridges a JDA {@link RestAction} callback pair into a single {@link CompletableFuture},
+     * guaranteeing at most one completion even if JDA or the closure invokes a callback
+     * more than once or throws from a callback.
+     */
     private static CompletableFuture<TransportResult> queueAction(RestAction<?> action) {
         CompletableFuture<TransportResult> future = new CompletableFuture<>();
+        AtomicBoolean completed = new AtomicBoolean(false);
         action.queue(
-                ignored -> future.complete(TransportResult.success()),
-                error -> future.complete(classifyError(error)));
+                ignored -> completeOnce(future, completed, TransportResult.success()),
+                error -> completeOnce(future, completed, classifyError(error)));
         return future;
     }
 
+    private static void completeOnce(
+            CompletableFuture<TransportResult> future,
+            AtomicBoolean completed,
+            TransportResult result) {
+        if (completed.compareAndSet(false, true)) {
+            future.complete(result);
+        }
+    }
+
+    /**
+     * Classifies a transport error into a {@link TransportResult}, distinguishing
+     * {@code 10062}, {@code 10008}, rate limiting, permission/access failures, network
+     * failures, and genuinely ambiguous outcomes. A {@code Throwable} thrown from a JDA
+     * callback itself is always treated as an internal bridging failure and never as a
+     * Discord response.
+     */
     static TransportResult classifyError(Throwable error) {
         if (error instanceof ErrorResponseException ere) {
             int code = ere.getErrorCode();
@@ -180,16 +205,83 @@ public final class JdaInteractionTransport implements InteractionTransport {
                 return TransportResult.unknownInteraction(
                         "Discord 10062 Unknown Interaction: " + ere.getMeaning(), ere);
             }
+            if (isRateLimitError(code, httpCode)) {
+                return TransportResult.rateLimited(
+                        "Discord rate limit (HTTP " + httpCode + ", code " + code + "): " + ere.getMeaning(),
+                        ere);
+            }
+            if (isAccessError(code, httpCode)) {
+                return TransportResult.permissionDenied(
+                        "Discord access failure (HTTP " + httpCode + ", code " + code + "): " + ere.getMeaning(),
+                        ere);
+            }
             if (httpCode >= 400 && httpCode < 500) {
                 return TransportResult.definitiveError(
                         "Discord API error (HTTP " + httpCode + ", code " + code + "): " + ere.getMeaning(),
                         ere);
             }
+            if (httpCode >= 500 || httpCode < 0) {
+                // A 5xx or an unparseable response leaves Discord's state unknown.
+                return TransportResult.ambiguousFailure(
+                        "Discord server error (HTTP " + httpCode + ", code " + code + "): " + ere.getMeaning(),
+                        ere);
+            }
             return TransportResult.ambiguousFailure(
-                    "Discord server error (HTTP " + httpCode + ", code " + code + "): " + ere.getMeaning(),
+                    "Unclassifiable Discord response (HTTP " + httpCode + ", code " + code + "): " + ere.getMeaning(),
                     ere);
         }
-        return TransportResult.ambiguousFailure(
-                "Transport failure: " + (error != null ? error.getMessage() : "unknown"), error);
+        if (error instanceof PermissionException pe) {
+            return TransportResult.permissionDenied(
+                    "Discord permission failure: " + pe.getMessage(), pe);
+        }
+        if (error instanceof RateLimitedException rle) {
+            return TransportResult.rateLimited(
+                    "Discord rate limit: " + rle.getMessage() + " (retry after "
+                            + Math.max(0L, rle.getRetryAfter()) + "ms)",
+                    rle);
+        }
+        if (isNetworkError(error)) {
+            return TransportResult.networkFailure(
+                    "Transport failure: " + describe(error), error);
+        }
+        // Any other exception (including a bug or contract violation in a JDA callback) is
+        // a Core internal error, not a Discord response and not evidence of delivery.
+        return TransportResult.networkFailure(
+                "Transport failure: " + describe(error), error);
+    }
+
+    private static boolean isRateLimitError(int code, int httpCode) {
+        return httpCode == 429
+                || code == ErrorResponse.SERVICE_RESOURCE_RATE_LIMIT.getCode()
+                || code == ErrorResponse.SLOWMODE_RATE_LIMIT.getCode()
+                || code == ErrorResponse.ANNOUNCEMENT_RATE_LIMIT.getCode()
+                || code == ErrorResponse.CHANNEL_WRITE_RATE_LIMIT.getCode()
+                || code == ErrorResponse.GUILD_WRITE_RATE_LIMIT.getCode();
+    }
+
+    private static boolean isAccessError(int code, int httpCode) {
+        return httpCode == 403
+                || code == ErrorResponse.MISSING_PERMISSIONS.getCode()
+                || code == ErrorResponse.MISSING_ACCESS.getCode()
+                || code == ErrorResponse.NOT_AUTHORIZED_PERFORM_ACTION.getCode()
+                || code == ErrorResponse.BOTS_NOT_ALLOWED.getCode()
+                || code == ErrorResponse.ONLY_BOTS_ALLOWED.getCode();
+    }
+
+    private static boolean isNetworkError(Throwable error) {
+        return error instanceof java.io.IOException
+                || error instanceof java.util.concurrent.CancellationException
+                || error instanceof java.net.SocketException
+                || error instanceof java.net.SocketTimeoutException
+                || error instanceof java.net.UnknownHostException
+                || error instanceof java.nio.channels.ClosedChannelException;
+    }
+
+    private static String describe(Throwable error) {
+        if (error == null) {
+            return "unknown";
+        }
+        return error.getClass().getSimpleName()
+                + (error.getMessage() != null ? ": " + error.getMessage() : "");
     }
 }

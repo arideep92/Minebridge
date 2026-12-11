@@ -206,18 +206,30 @@ public final class CoreInteractionResponder implements ComponentResponder {
                     return;
                 }
                 if (resolved.status() == InteractionTransport.TransportResult.Status.UNKNOWN_INTERACTION_10062) {
-                    actualState = AcknowledgementState.PENDING;
-                    projectedState = AcknowledgementState.PENDING;
+                    // Discord 10062 is terminal: the interaction token is dead and no further
+                    // request can ever be acknowledged. The state machine must NOT reopen to
+                    // PENDING; doing so would let a caller attempt a forbidden second ACK.
+                    // UNCERTAIN + DISCORD_EXPIRED is the API's modelled representation of a
+                    // definitively-failed initial acknowledgement that must never be retried.
+                    actualState = AcknowledgementState.UNCERTAIN;
+                    projectedState = AcknowledgementState.UNCERTAIN;
                     tokenState = TokenState.DISCORD_EXPIRED;
                     failureReason = InteractionFailureReason.INTERACTION_EXPIRED;
                     result.completeExceptionally(new InteractionDeliveryException(
                             failureReason,
                             resolved.message(),
                             resolved.cause()));
-                } else if (resolved.status() == InteractionTransport.TransportResult.Status.DEFINITIVE_4XX) {
+                } else if (resolved.status() == InteractionTransport.TransportResult.Status.DEFINITIVE_4XX
+                        || resolved.status() == InteractionTransport.TransportResult.Status.PERMISSION_DENIED
+                        || resolved.status() == InteractionTransport.TransportResult.Status.RATE_LIMITED) {
+                    // A definitive Discord rejection proves the initial response was NOT accepted.
+                    // The handler can safely retry the initial ACK, so reopen to PENDING and carry
+                    // the specific classification instead of collapsing everything to generic.
                     actualState = AcknowledgementState.PENDING;
                     projectedState = AcknowledgementState.PENDING;
-                    failureReason = InteractionFailureReason.DISCORD_API_ERROR;
+                    failureReason = resolved.failureReason() != null
+                            ? resolved.failureReason()
+                            : InteractionFailureReason.DISCORD_API_ERROR;
                     result.completeExceptionally(new InteractionDeliveryException(
                             failureReason,
                             resolved.message(),
@@ -226,7 +238,9 @@ public final class CoreInteractionResponder implements ComponentResponder {
                     // Ambiguous transport/5xx failure -> UNCERTAIN + BEFORE_ACK
                     actualState = AcknowledgementState.UNCERTAIN;
                     projectedState = AcknowledgementState.UNCERTAIN;
-                    failureReason = InteractionFailureReason.AMBIGUOUS_TRANSPORT_FAILURE;
+                    failureReason = resolved.failureReason() != null
+                            ? resolved.failureReason()
+                            : InteractionFailureReason.AMBIGUOUS_TRANSPORT_FAILURE;
                     result.completeExceptionally(new InteractionDeliveryException(
                             failureReason,
                             resolved.message(),
