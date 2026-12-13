@@ -882,7 +882,8 @@ public final class DiscordService {
         JDABuilder builder = JDABuilder.createDefault(settings.botToken())
                 .enableIntents(
                         GatewayIntent.GUILD_MESSAGES,
-                        GatewayIntent.MESSAGE_CONTENT)
+                        GatewayIntent.MESSAGE_CONTENT,
+                        GatewayIntent.GUILD_MODERATION)
                 .setMemberCachePolicy(MemberCachePolicy.NONE)
                 .setStatus(toOnlineStatus(presence.status()))
                 .addEventListeners(
@@ -892,7 +893,8 @@ public final class DiscordService {
         if (subsystem != null) {
             builder.addEventListeners(
                     subsystem.getInteractionListener(),
-                    subsystem.getRecoveryListener());
+                    subsystem.getRecoveryListener(),
+                    subsystem.getGuildEventHub());
         }
         Activity activity = createActivity(presence, settings.serverName(), 0, 0);
         if (activity != null) {

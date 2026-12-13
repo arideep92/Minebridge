@@ -6,6 +6,9 @@ import com.minebridge.api.MineBridgeAPI;
 import com.minebridge.api.command.InteractionFailureReason;
 import com.minebridge.api.command.SlashCommandRegistrar;
 import com.minebridge.api.component.ComponentRegistrar;
+import com.minebridge.api.discord.DiscordDirectMessageService;
+import com.minebridge.api.discord.DiscordGuildEventRegistrar;
+import com.minebridge.api.discord.DiscordRoleService;
 import com.minebridge.api.extension.ExtensionDescriptor;
 import com.minebridge.api.extension.MineBridgeBootstrap;
 import com.minebridge.api.extension.MineBridgeCapability;
@@ -13,6 +16,9 @@ import com.minebridge.api.extension.MineBridgeExtension;
 import com.minebridge.api.extension.MineBridgeExtensionContext;
 import com.minebridge.core.command.component.ComponentRouter;
 import com.minebridge.core.command.component.CoreComponentRegistry;
+import com.minebridge.core.discord.CoreDiscordDirectMessageService;
+import com.minebridge.core.discord.CoreDiscordRoleService;
+import com.minebridge.core.discord.CoreGuildEventHub;
 import com.minebridge.core.command.dispatch.CommandRouter;
 import com.minebridge.core.command.dispatch.DiscordInteractionListener;
 import com.minebridge.core.command.dispatch.ExtensionDispatchGate;
@@ -67,7 +73,7 @@ import java.util.logging.Logger;
  */
 public final class CommandSubsystem {
 
-    public static final ApiVersion SUPPORTED_API_VERSION = new ApiVersion(1, 0, 0);
+    public static final ApiVersion SUPPORTED_API_VERSION = new ApiVersion(1, 1, 0);
 
     private final Path extensionsRootDir;
     private final Logger parentLogger;
@@ -94,6 +100,9 @@ public final class CommandSubsystem {
     private final InteractionDispatcher dispatcher;
     private final DiscordInteractionListener interactionListener;
     private final DiscordRecoveryListener recoveryListener;
+    private final CoreDiscordRoleService roleService;
+    private final CoreDiscordDirectMessageService directMessageService;
+    private final CoreGuildEventHub guildEventHub;
     private final long shutdownGracePeriodNanos;
     private final LongSupplier nanoTimeSource;
 
@@ -196,6 +205,9 @@ public final class CommandSubsystem {
 
         this.interactionListener = new DiscordInteractionListener(dispatcher, this.nanoTimeSource);
         this.recoveryListener = new DiscordRecoveryListener(syncCoordinator);
+        this.roleService = new CoreDiscordRoleService(activeJda::get, api::getIntegrationMode);
+        this.directMessageService = new CoreDiscordDirectMessageService(activeJda::get, api::getIntegrationMode);
+        this.guildEventHub = new CoreGuildEventHub(slashExecutor, dispatcher::getOrCreateGate, this.parentLogger);
     }
 
     public MineBridgeAPI getApi() {
@@ -212,6 +224,18 @@ public final class CommandSubsystem {
 
     public DiscordRecoveryListener getRecoveryListener() {
         return recoveryListener;
+    }
+
+    public CoreGuildEventHub getGuildEventHub() {
+        return guildEventHub;
+    }
+
+    public CoreDiscordRoleService getRoleService() {
+        return roleService;
+    }
+
+    public CoreDiscordDirectMessageService getDirectMessageService() {
+        return directMessageService;
     }
 
     public CoreCommandRegistry getRegistry() {
@@ -278,7 +302,21 @@ public final class CommandSubsystem {
                     reg.getRequiredCapabilities().contains(MineBridgeCapability.INTERACTIVE_COMPONENTS)
                             ? componentRegistry.createRegistrar(extId)
                             : null;
-            CoreExtensionContext context = createExtensionContext(descriptor, registrar, componentRegistrar);
+            DiscordRoleService extRoleService =
+                    reg.getRequiredCapabilities().contains(MineBridgeCapability.ROLE_MANAGEMENT)
+                            ? roleService
+                            : null;
+            DiscordGuildEventRegistrar extGuildEvents =
+                    reg.getRequiredCapabilities().contains(MineBridgeCapability.GUILD_MODERATION)
+                            ? guildEventHub.createRegistrar(extId)
+                            : null;
+            DiscordDirectMessageService extDirectMessages =
+                    reg.getRequiredCapabilities().contains(MineBridgeCapability.DIRECT_MESSAGES)
+                            ? directMessageService
+                            : null;
+            CoreExtensionContext context = createExtensionContext(
+                    descriptor, registrar, componentRegistrar,
+                    extRoleService, extGuildEvents, extDirectMessages);
             ManagedExtension managed = new ManagedExtension(reg, context, gate);
 
             try {
@@ -411,25 +449,33 @@ public final class CommandSubsystem {
                 warnLogger);
         coordinator.setComponentRegistry(componentRegistry);
 
-        return coordinator.shutdown(
+        Map<String, Integer> result = coordinator.shutdown(
                 orderSnapshot,
                 extId -> {
                     ManagedExtension managed = managedExtensions.get(extId);
                     if (managed != null && managed.enabled) {
                         managed.enabled = false;
+                        guildEventHub.clearExtension(extId);
                         managed.registration.getExtension().onExtensionDisable();
                     }
                 },
                 dispatcher::detachAndCancelStragglers);
+        guildEventHub.shutdown();
+        return result;
     }
 
     private CoreExtensionContext createExtensionContext(
             ExtensionDescriptor descriptor,
             SlashCommandRegistrar registrar,
-            ComponentRegistrar componentRegistrar) {
+            ComponentRegistrar componentRegistrar,
+            DiscordRoleService roleService,
+            DiscordGuildEventRegistrar guildEvents,
+            DiscordDirectMessageService directMessages) {
         Path extDir = extensionsRootDir.resolve(descriptor.getId());
         Logger extLogger = Logger.getLogger(parentLogger.getName() + "." + descriptor.getId());
-        return new CoreExtensionContext(api, descriptor, extDir, extLogger, registrar, componentRegistrar);
+        return new CoreExtensionContext(
+                api, descriptor, extDir, extLogger, registrar, componentRegistrar,
+                roleService, guildEvents, directMessages);
     }
 
     /**
@@ -668,6 +714,9 @@ public final class CommandSubsystem {
         private final Logger logger;
         private final SlashCommandRegistrar registrar;
         private final ComponentRegistrar componentRegistrar;
+        private final DiscordRoleService roleService;
+        private final DiscordGuildEventRegistrar guildEvents;
+        private final DiscordDirectMessageService directMessages;
 
         private CoreExtensionContext(
                 MineBridgeAPI api,
@@ -675,13 +724,19 @@ public final class CommandSubsystem {
                 Path dataDirectory,
                 Logger logger,
                 SlashCommandRegistrar registrar,
-                ComponentRegistrar componentRegistrar) {
+                ComponentRegistrar componentRegistrar,
+                DiscordRoleService roleService,
+                DiscordGuildEventRegistrar guildEvents,
+                DiscordDirectMessageService directMessages) {
             this.api = api;
             this.descriptor = descriptor;
             this.dataDirectory = dataDirectory;
             this.logger = logger;
             this.registrar = registrar;
             this.componentRegistrar = componentRegistrar;
+            this.roleService = roleService;
+            this.guildEvents = guildEvents;
+            this.directMessages = directMessages;
         }
 
         @Override
@@ -720,6 +775,33 @@ public final class CommandSubsystem {
                         "Extension '" + descriptor.getId() + "' did not declare INTERACTIVE_COMPONENTS capability");
             }
             return componentRegistrar;
+        }
+
+        @Override
+        public DiscordRoleService getRoleService() {
+            if (roleService == null) {
+                throw new IllegalStateException(
+                        "Extension '" + descriptor.getId() + "' did not declare ROLE_MANAGEMENT capability");
+            }
+            return roleService;
+        }
+
+        @Override
+        public DiscordGuildEventRegistrar getGuildEvents() {
+            if (guildEvents == null) {
+                throw new IllegalStateException(
+                        "Extension '" + descriptor.getId() + "' did not declare GUILD_MODERATION capability");
+            }
+            return guildEvents;
+        }
+
+        @Override
+        public DiscordDirectMessageService getDirectMessages() {
+            if (directMessages == null) {
+                throw new IllegalStateException(
+                        "Extension '" + descriptor.getId() + "' did not declare DIRECT_MESSAGES capability");
+            }
+            return directMessages;
         }
     }
 }
