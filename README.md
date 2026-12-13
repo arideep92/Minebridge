@@ -2,7 +2,7 @@
 
 Keep your players and Discord community connected with **MineBridge**, a configurable bridge between Minecraft and Discord. Share in-game chat, player activity, and server announcements with your community. With a bot-based setup, players can also see messages from Discord in Minecraft chat.
 
-MineBridge supports bot, webhook, and hybrid connection modes, letting you choose how messages travel between your server and Discord. Its YAML configuration files let you enable features and customize messages to suit your community.
+MineBridge supports bot, webhook, and hybrid connection modes, letting you choose how messages travel between your server and Discord. Its YAML configuration files let you enable features and customize messages to suit your community..
 
 
 ## Features
