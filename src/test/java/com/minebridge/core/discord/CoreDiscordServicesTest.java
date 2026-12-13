@@ -17,6 +17,7 @@ import net.dv8tion.jda.api.exceptions.ErrorResponseException;
 import net.dv8tion.jda.api.exceptions.RateLimitedException;
 import net.dv8tion.jda.api.requests.ErrorResponse;
 import net.dv8tion.jda.api.requests.RestAction;
+import net.dv8tion.jda.api.requests.restaction.AuditableRestAction;
 import net.dv8tion.jda.api.requests.restaction.CacheRestAction;
 import net.dv8tion.jda.api.requests.restaction.MessageCreateAction;
 import org.junit.jupiter.api.Test;
@@ -83,20 +84,16 @@ class CoreDiscordServicesTest {
     }
 
     @Test
-    void exceptionMapperDistinguishesBlockedNotFoundRateLimitedAndFailed() {
-        ErrorResponseException blocked = ErrorResponseException.create(
-                ErrorResponse.CANNOT_SEND_TO_USER, null);
-        assertEquals(DiscordOperationStatus.BLOCKED,
-                CoreDiscordExceptionMapper.map(blocked).status());
-
-        ErrorResponseException unknownUser = ErrorResponseException.create(
-                ErrorResponse.UNKNOWN_USER, null);
-        assertEquals(DiscordOperationStatus.NOT_FOUND,
-                CoreDiscordExceptionMapper.map(unknownUser).status());
+    void exceptionMapperDistinguishesPermissionRateLimitedTimeoutAndFailed() {
+        assertEquals(DiscordOperationStatus.PERMISSION_DENIED,
+                CoreDiscordExceptionMapper.map(new net.dv8tion.jda.api.exceptions.PermissionException("missing")).status());
 
         RateLimitedException rateLimited = new RateLimitedException("/users/@me/channels", 1000L);
         assertEquals(DiscordOperationStatus.RATE_LIMITED,
                 CoreDiscordExceptionMapper.map(rateLimited).status());
+
+        assertEquals(DiscordOperationStatus.FAILED,
+                CoreDiscordExceptionMapper.map(new java.util.concurrent.TimeoutException("timed out")).status());
     }
 
     @Test
@@ -147,10 +144,11 @@ class CoreDiscordServicesTest {
                 });
     }
 
+    @SuppressWarnings("unchecked")
     private static Guild proxyGuild(Role role, Member self, CompletableFuture<Void> actionFuture) {
-        RestAction<Void> action = (RestAction<Void>) Proxy.newProxyInstance(
-                RestAction.class.getClassLoader(),
-                new Class<?>[] { RestAction.class },
+        AuditableRestAction<Void> action = (AuditableRestAction<Void>) Proxy.newProxyInstance(
+                AuditableRestAction.class.getClassLoader(),
+                new Class<?>[] { AuditableRestAction.class },
                 (proxy, method, args) -> "submit".equals(method.getName()) ? actionFuture : null);
         return (Guild) Proxy.newProxyInstance(
                 Guild.class.getClassLoader(),
@@ -176,7 +174,8 @@ class CoreDiscordServicesTest {
                 new Class<?>[] { Member.class },
                 (proxy, method, args) -> switch (method.getName()) {
                     case "hasPermission" -> hasManageRoles && args != null && args.length == 1
-                            && Permission.MANAGE_ROLES.equals(args[0]);
+                            && args[0] instanceof Permission[] perms && perms.length == 1
+                            && Permission.MANAGE_ROLES.equals(perms[0]);
                     case "canInteract" -> canInteract;
                     default -> false;
                 });

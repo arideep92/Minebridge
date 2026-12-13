@@ -85,6 +85,10 @@ Keep your Discord bot token private. Grant the bot only the permissions needed f
 
 ## Compatibility
 
+- **MineBridge Core `1.6.0`** implements **`MineBridge-API 1.1.0`** (backward-compatible with `1.0.0` extensions).
+- **Extension services (`1.6.0`)**: Provides `DiscordRoleService` (`ROLE_MANAGEMENT`), `DiscordGuildEventRegistrar` (`GUILD_MODERATION` with `GatewayIntent.GUILD_MODERATION`), and `DiscordDirectMessageService` (`DIRECT_MESSAGES`) over Core's single JDA client.
+- **MineBridge-LinkedPlayer `1.0.0`**: Requires `MineBridge Core >= 1.6.0` (`MineBridge-API >= 1.1.0`). Install/upgrade `MineBridge-1.6.0.jar` before `MineBridge-LinkedPlayer-1.0.0-all.jar`.
+
 Check the latest release and setup documentation for current Minecraft server and Java requirements before installing. Verify compatibility for the specific MineBridge release you intend to use.
 
 ## Links

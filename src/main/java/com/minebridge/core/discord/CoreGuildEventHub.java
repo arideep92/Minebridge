@@ -130,13 +130,13 @@ public final class CoreGuildEventHub extends ListenerAdapter {
         for (Map.Entry<String, CopyOnWriteArrayList<Consumer<T>>> entry : snapshot.entrySet()) {
             String extId = entry.getKey();
             ExtensionDispatchGate gate = gateLookup.apply(extId);
-            if (gate == null || !gate.isEnabled()) {
+            if (gate == null || gate.getState() != ExtensionDispatchGate.LifecycleState.ENABLED) {
                 continue;
             }
             for (Consumer<T> listener : entry.getValue()) {
                 try {
                     dispatchExecutor.execute(() -> {
-                        if (shutDown || !gate.isEnabled()) {
+                        if (shutDown || gate.getState() != ExtensionDispatchGate.LifecycleState.ENABLED) {
                             return;
                         }
                         try {

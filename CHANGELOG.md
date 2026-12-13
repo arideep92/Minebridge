@@ -5,6 +5,15 @@ versioning: breaking configuration or command changes require a major release;
 backward-compatible features use a minor release; compatible fixes use a patch
 release.
 
+## [1.6.0] - 2026-12-13
+
+### Added
+- **MineBridge API `1.1.0` & Discord Extension Services (`com.minebridge.core.discord.*`, `CommandSubsystem`, `DiscordService`)**:
+  - Upgraded `MineBridgeAPI` to `1.1.0` (backward-compatible with `1.0.0` extensions).
+  - Added `CoreDiscordRoleService` (`DiscordRoleService`) validating `MANAGE_ROLES`, role hierarchy (`canInteract`), and non-blocking JDA execution with explicit `UNAVAILABLE` / `PERMISSION_DENIED` / `NOT_FOUND` / `RATE_LIMITED` / `FAILED` outcomes.
+  - Added `CoreDiscordDirectMessageService` (`DiscordDirectMessageService`) distinguishing `SUCCESS`, `BLOCKED`, `NOT_FOUND`, `RATE_LIMITED`, `UNAVAILABLE`, and `FAILED`.
+  - Added `CoreGuildEventHub` (`DiscordGuildEventRegistrar`) enabling `GatewayIntent.GUILD_MODERATION`, deduplicating gateway replays, honoring `ExtensionDispatchGate`, and cleaning up listeners on extension disable and Core shutdown.
+
 ## [1.5.0] - 2026-12-08
 
 ### Added
