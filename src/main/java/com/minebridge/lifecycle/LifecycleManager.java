@@ -397,13 +397,11 @@ public final class LifecycleManager {
 
         IntegrationMode currentMode = resolveCurrentMode();
         IntegrationMode targetMode = candidate.settings().mode();
-        if (commandSubsystem != null) {
-            commandSubsystem.reloadExtensions();
-        }
 
         if (currentMode == IntegrationMode.BOT && targetMode == IntegrationMode.BOT) {
             botSchedulerStarter.run();
             reloadOrStartDiscord(candidate, null, false, callback, null);
+            reloadExtensionsIfActive();
             return;
         }
 
@@ -411,6 +409,7 @@ public final class LifecycleManager {
             commitCandidate(candidate);
             WebhookService activeWebhook = ensureWebhookStarted();
             updateListeners(null, activeWebhook);
+            reloadExtensionsIfActive();
             notifyReload(callback, true, "Discord Webhook configuration reloaded successfully.");
             return;
         }
@@ -419,6 +418,7 @@ public final class LifecycleManager {
             commitCandidate(candidate);
             WebhookService activeWebhook = ensureWebhookStarted();
             botSchedulerStarter.run();
+            reloadExtensionsIfActive();
             reloadOrStartDiscord(candidate, activeWebhook, true, callback, null);
             return;
         }
@@ -427,6 +427,7 @@ public final class LifecycleManager {
             commitCandidate(candidate);
             WebhookService activeWebhook = ensureWebhookStarted();
             botSchedulerStarter.run();
+            reloadExtensionsIfActive();
             reloadOrStartDiscord(candidate, activeWebhook, true, callback,
                     "Switched integration mode from BOT to HYBRID.");
             return;
@@ -438,6 +439,7 @@ public final class LifecycleManager {
             stopDiscord();
             DiscordService targetDiscord = startNewDiscord(activeWebhook);
             botSchedulerStarter.run();
+            reloadExtensionsIfActive();
             infoLogger.accept("Switched integration mode from WEBHOOK to HYBRID.");
             asyncRunner.accept(() -> targetDiscord.start(result ->
                     notifyReload(callback, result != null && result.successful(),
@@ -449,6 +451,7 @@ public final class LifecycleManager {
             stopWebhook();
             commitCandidate(candidate);
             botSchedulerStarter.run();
+            reloadExtensionsIfActive();
             reloadOrStartDiscord(candidate, null, true, callback,
                     "Switched integration mode from HYBRID to BOT.");
             return;
@@ -470,6 +473,7 @@ public final class LifecycleManager {
             commitCandidate(candidate);
             DiscordService targetDiscord = startNewDiscord(null);
             botSchedulerStarter.run();
+            reloadExtensionsIfActive();
             infoLogger.accept("Switched integration mode from WEBHOOK to BOT.");
             asyncRunner.accept(() -> targetDiscord.start(result -> {
                 if (callback != null) {
@@ -521,6 +525,9 @@ public final class LifecycleManager {
             discordService.stop();
             discordService = null;
         }
+        if (commandSubsystem != null) {
+            commandSubsystem.clearActiveJda();
+        }
     }
 
     private DiscordService startNewDiscord(WebhookService activeWebhook) {
@@ -552,8 +559,15 @@ public final class LifecycleManager {
         commitCandidate(candidate);
         WebhookService activeWebhook = ensureWebhookStarted();
         updateListeners(null, activeWebhook);
+        reloadExtensionsIfActive();
         infoLogger.accept(switchMessage);
         notifyReload(callback, true, switchMessage);
+    }
+
+    private void reloadExtensionsIfActive() {
+        if (!stopping.get() && commandSubsystem != null) {
+            commandSubsystem.reloadExtensions();
+        }
     }
 
     private void reloadOrStartDiscord(

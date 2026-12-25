@@ -102,6 +102,51 @@ tasks.build {
     dependsOn tasks.shadowJar
 }
 
+tasks.register('verifyCoreJar') {
+    group = 'verification'
+    description = 'Verifies that the Core Shadow JAR bundles unrelocated API classes and relocated JDA.'
+    dependsOn tasks.named('shadowJar')
+
+    doLast {
+        def jarFile = tasks.named('shadowJar', Jar).get().archiveFile.get().asFile
+        if (!jarFile.exists()) {
+            throw new GradleException("Expected Core Shadow JAR not found: ${jarFile}")
+        }
+        boolean hasPluginYml = false
+        boolean hasApiClass = false
+        boolean hasRelocatedJda = false
+        new java.util.jar.JarFile(jarFile).withCloseable { jf ->
+            jf.entries().each { entry ->
+                if (entry.name == 'plugin.yml') {
+                    hasPluginYml = true
+                }
+                if (entry.name == 'com/minebridge/api/discord/DiscordRoleService.class') {
+                    hasApiClass = true
+                }
+                if (entry.name.startsWith('net/dv8tion/')) {
+                    throw new GradleException("Unrelocated JDA class found in Core JAR: ${entry.name}")
+                }
+                if (entry.name.startsWith('com/minebridge/libs/jda/')) {
+                    hasRelocatedJda = true
+                }
+            }
+        }
+        if (!hasPluginYml) {
+            throw new GradleException('Core Shadow JAR is missing plugin.yml')
+        }
+        if (!hasApiClass) {
+            throw new GradleException('Core Shadow JAR is missing unrelocated MineBridge-API 1.1.0 classes')
+        }
+        if (!hasRelocatedJda) {
+            throw new GradleException('Core Shadow JAR is missing relocated JDA classes')
+        }
+    }
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('verifyCoreJar')
+}
+
 def nvdApiKey = providers.environmentVariable('NVD_API_KEY').orNull
 def dependencyCheckKevEnabledValue = providers.gradleProperty('dependencyCheckKevEnabled').orNull
 if (dependencyCheckKevEnabledValue != null

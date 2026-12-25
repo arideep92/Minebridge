@@ -11,6 +11,7 @@ import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -34,6 +35,10 @@ public final class CoreGuildEventHub extends ListenerAdapter {
     private final Map<String, CopyOnWriteArrayList<Consumer<DiscordGuildBanEvent>>> banListeners =
             new LinkedHashMap<>();
     private final Map<String, CopyOnWriteArrayList<Consumer<DiscordGuildUnbanEvent>>> unbanListeners =
+            new LinkedHashMap<>();
+    private final Map<String, List<Consumer<DiscordGuildBanEvent>>> stagedBanSnapshots =
+            new LinkedHashMap<>();
+    private final Map<String, List<Consumer<DiscordGuildUnbanEvent>>> stagedUnbanSnapshots =
             new LinkedHashMap<>();
     private final Map<String, Long> recentEvents = Collections.synchronizedMap(
             new LinkedHashMap<>(DEDUP_CACHE_SIZE, 0.75f, true) {
@@ -61,12 +66,48 @@ public final class CoreGuildEventHub extends ListenerAdapter {
     public synchronized void clearExtension(String extensionId) {
         banListeners.remove(extensionId);
         unbanListeners.remove(extensionId);
+        stagedBanSnapshots.remove(extensionId);
+        stagedUnbanSnapshots.remove(extensionId);
+    }
+
+    public synchronized void beginReload(String extensionId) {
+        Objects.requireNonNull(extensionId, "extensionId must not be null");
+        CopyOnWriteArrayList<Consumer<DiscordGuildBanEvent>> bans = banListeners.get(extensionId);
+        stagedBanSnapshots.put(extensionId, bans == null ? List.of() : List.copyOf(bans));
+        CopyOnWriteArrayList<Consumer<DiscordGuildUnbanEvent>> unbans = unbanListeners.get(extensionId);
+        stagedUnbanSnapshots.put(extensionId, unbans == null ? List.of() : List.copyOf(unbans));
+    }
+
+    public synchronized void commitReload(String extensionId) {
+        stagedBanSnapshots.remove(extensionId);
+        stagedUnbanSnapshots.remove(extensionId);
+    }
+
+    public synchronized void rollbackReload(String extensionId) {
+        List<Consumer<DiscordGuildBanEvent>> prevBans = stagedBanSnapshots.remove(extensionId);
+        if (prevBans != null) {
+            if (prevBans.isEmpty()) {
+                banListeners.remove(extensionId);
+            } else {
+                banListeners.put(extensionId, new CopyOnWriteArrayList<>(prevBans));
+            }
+        }
+        List<Consumer<DiscordGuildUnbanEvent>> prevUnbans = stagedUnbanSnapshots.remove(extensionId);
+        if (prevUnbans != null) {
+            if (prevUnbans.isEmpty()) {
+                unbanListeners.remove(extensionId);
+            } else {
+                unbanListeners.put(extensionId, new CopyOnWriteArrayList<>(prevUnbans));
+            }
+        }
     }
 
     public synchronized void shutdown() {
         shutDown = true;
         banListeners.clear();
         unbanListeners.clear();
+        stagedBanSnapshots.clear();
+        stagedUnbanSnapshots.clear();
         recentEvents.clear();
     }
 

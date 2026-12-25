@@ -1,4 +1,11 @@
 rootProject.name = 'MineBridge'
 
-includeBuild('../Minebridge-API')
+def useCompositeApi = providers.gradleProperty('minebridge.useCompositeApi')
+        .map { it.toBoolean() }
+        .orElse(true)
+        .get()
+def localApiDir = file('../Minebridge-API')
+if (useCompositeApi && localApiDir.directory) {
+    includeBuild(localApiDir)
+}
 

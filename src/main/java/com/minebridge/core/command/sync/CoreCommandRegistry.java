@@ -43,6 +43,7 @@ public final class CoreCommandRegistry {
     private static final class ExtensionRecord {
         private ExtensionRegistrationState state = ExtensionRegistrationState.NOT_ENABLED;
         private long generation = 1L;
+        private long previousGeneration = 1L;
         private boolean transactionActive;
         private Map<EntryKey, SlashCommandDefinition> stagedEntries;
     }
@@ -90,6 +91,7 @@ public final class CoreCommandRegistry {
         synchronized (registryLock) {
             ExtensionRecord record = extensions.get(extensionId);
             if (record != null) {
+                record.generation = record.previousGeneration;
                 record.transactionActive = false;
                 record.stagedEntries = null;
                 record.state = ExtensionRegistrationState.DISABLED;
@@ -105,6 +107,7 @@ public final class CoreCommandRegistry {
             }
             ExtensionRecord record = extensions.computeIfAbsent(extensionId, ignored -> new ExtensionRecord());
             record.state = ExtensionRegistrationState.RELOADING;
+            record.previousGeneration = record.generation;
             record.generation++;
             record.transactionActive = true;
             record.stagedEntries = copyCommittedForOwner(extensionId);
@@ -120,6 +123,7 @@ public final class CoreCommandRegistry {
         synchronized (registryLock) {
             ExtensionRecord record = extensions.get(extensionId);
             if (record != null) {
+                record.generation = record.previousGeneration;
                 record.transactionActive = false;
                 record.stagedEntries = null;
                 record.state = shuttingDown

@@ -14,19 +14,31 @@ jobs:
       HAS_NVD_API_KEY: ${{ secrets.NVD_API_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: core
+      - uses: actions/checkout@v4
+        with:
+          repository: arideep92/MineBridge-API
+          ref: fbc1d016d5a2061d039b4cb9a06dc407d4908274
+          path: api
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
           cache: gradle
       - uses: gradle/actions/setup-gradle@v6
-      - run: ./gradlew --no-daemon clean build
+      - name: Publish MineBridge-API to isolated Maven repo
+        working-directory: api
+        run: ./gradlew --no-daemon -Dmaven.repo.local="${{ runner.temp }}/m2" check publishToMavenLocal
+      - name: Build and verify MineBridge-Core
+        working-directory: core
+        run: ./gradlew --no-daemon -Pminebridge.useCompositeApi=false -Dmaven.repo.local="${{ runner.temp }}/m2" clean build
       - uses: actions/upload-artifact@v4
         with:
           name: MineBridge-plugin
           path: |
-            build/libs/MineBridge-*.jar
-            !build/libs/*-plain.jar
+            core/build/libs/MineBridge-*.jar
+            !core/build/libs/*-plain.jar
           if-no-files-found: error
       - name: Report skipped dependency vulnerability scan
         if: env.HAS_NVD_API_KEY != 'true'
@@ -36,12 +48,13 @@ jobs:
           unverified."
       - name: Scan runtime dependencies
         if: env.HAS_NVD_API_KEY == 'true'
+        working-directory: core
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
-        run: ./gradlew --no-daemon dependencyCheckAnalyze
+        run: ./gradlew --no-daemon -Pminebridge.useCompositeApi=false -Dmaven.repo.local="${{ runner.temp }}/m2" dependencyCheckAnalyze
       - uses: actions/upload-artifact@v4
         if: ${{ always() && env.HAS_NVD_API_KEY == 'true' }}
         with:
           name: dependency-check-report
-          path: build/reports/dependency-check/
+          path: core/build/reports/dependency-check/
           if-no-files-found: warn

@@ -351,33 +351,47 @@ public final class CommandSubsystem {
      * Reloads all enabled extensions inside atomic registry reload transactions.
      */
     public void reloadExtensions() {
+        if (shutdownExecuted.get()) {
+            return;
+        }
         List<String> snapshotOrder;
         synchronized (extensionOrder) {
             snapshotOrder = new ArrayList<>(extensionOrder);
         }
         for (String extId : snapshotOrder) {
+            if (shutdownExecuted.get()) {
+                return;
+            }
             ManagedExtension managed = managedExtensions.get(extId);
             if (managed == null || !managed.enabled) {
                 continue;
             }
+            long previousGeneration = managed.gate.getCurrentGeneration();
             long nextGeneration = registry.beginReload(extId);
             componentRegistry.beginReload(extId, nextGeneration);
+            guildEventHub.beginReload(extId);
             managed.gate.beginReload(nextGeneration);
             try {
                 managed.registration.getExtension().onExtensionReload(managed.context);
                 registry.commitReload(extId);
                 componentRegistry.commitReload(extId);
+                guildEventHub.commitReload(extId);
                 managed.gate.finishReload();
                 healthMonitor.recordReloadSuccess(extId);
             } catch (Throwable t) {
                 registry.rollbackReload(extId);
                 componentRegistry.rollbackReload(extId);
-                managed.gate.finishReload();
+                guildEventHub.rollbackReload(extId);
+                managed.gate.rollbackReload(previousGeneration);
                 healthMonitor.recordReloadFailureWithRollback(extId);
                 metrics.recordLifecycleFailure(extId);
                 reportLifecycleFailure(extId, "reload; rolled back", nextGeneration, t);
             }
         }
+    }
+
+    public void clearActiveJda() {
+        activeJda.set(null);
     }
 
     /**

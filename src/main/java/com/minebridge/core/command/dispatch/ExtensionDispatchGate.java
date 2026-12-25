@@ -103,7 +103,24 @@ public final class ExtensionDispatchGate {
 
     public void finishReload() {
         synchronized (lock) {
-            this.state = LifecycleState.ENABLED;
+            if (this.state == LifecycleState.RELOADING) {
+                this.state = LifecycleState.ENABLED;
+            }
+        }
+    }
+
+    public void rollbackReload(long previousGeneration) {
+        synchronized (lock) {
+            if (this.state == LifecycleState.RELOADING) {
+                this.currentGeneration = previousGeneration;
+                this.state = LifecycleState.ENABLED;
+            }
+        }
+    }
+
+    public long getCurrentGeneration() {
+        synchronized (lock) {
+            return currentGeneration;
         }
     }
 

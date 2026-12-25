@@ -27,6 +27,7 @@ public final class CoreComponentRegistry {
     private static final class ExtensionRecord {
         private ExtensionRegistrationState state = ExtensionRegistrationState.NOT_ENABLED;
         private long generation = 1L;
+        private long previousGeneration = 1L;
         private boolean transactionActive;
         private Map<RouteKey, Object> committed = new LinkedHashMap<>();
         private Map<RouteKey, Object> staged;
@@ -81,6 +82,7 @@ public final class CoreComponentRegistry {
         synchronized (registryLock) {
             ExtensionRecord record = extensions.get(extensionId);
             if (record != null) {
+                record.generation = record.previousGeneration;
                 record.transactionActive = false;
                 record.staged = null;
                 record.committed.clear();
@@ -98,6 +100,7 @@ public final class CoreComponentRegistry {
             }
             ExtensionRecord record = extensions.computeIfAbsent(extensionId, ignored -> new ExtensionRecord());
             record.state = ExtensionRegistrationState.RELOADING;
+            record.previousGeneration = record.generation;
             record.generation = nextGeneration;
             record.transactionActive = true;
             record.staged = new LinkedHashMap<>();
@@ -113,6 +116,7 @@ public final class CoreComponentRegistry {
         synchronized (registryLock) {
             ExtensionRecord record = extensions.get(extensionId);
             if (record != null) {
+                record.generation = record.previousGeneration;
                 record.transactionActive = false;
                 record.staged = null;
                 record.state = shuttingDown
