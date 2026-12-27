@@ -49,7 +49,7 @@ MineBridge includes commands for managing the integration and checking server in
 - `/minebridge server`
 - `/minebridge players`
 - `/minebridge reload` (requires `minebridge.admin`, default: `op`)
-- `/minebridge extensions <list|info|enable|disable|reload|diagnose>` (requires `minebridge.admin`, default: `op`)
+- `/mb ext [list|<id>|info <id>|enable <id>|disable <id> [--cascade]|reload <id>|diagnose <id>]` (short alias for `/minebridge extensions`, requires `minebridge.admin`, default: `op`)
 
 `disable` accepts an optional `--cascade` flag to disable active dependent extensions in reverse dependency order. Command availability and permissions may depend on your configuration and the specific release.
 
@@ -57,9 +57,9 @@ MineBridge includes commands for managing the integration and checking server in
 
 Configure the Discord bot’s status and activity text. Supported settings include activity types and placeholders for information such as the server name and current player count.
 
-### Extension API — v1.2.0 (Core v1.6.0)
+### Extension API — v1.3.0 (Core v1.7.0)
 
-MineBridge v1.6.0 bundles `MineBridge-API 1.2.0` (backward-compatible with `1.0.0` and `1.1.0` extensions). Compatible extensions can register Discord features such as:
+MineBridge v1.7.0 bundles `MineBridge-API 1.3.0` (backward-compatible with `1.0.0`, `1.1.0`, and `1.2.0` extensions). Compatible extensions can register Discord features such as:
 
 - Slash commands
 - Autocomplete handlers
@@ -86,15 +86,15 @@ Keep your Discord bot token private. Grant the bot only the permissions needed f
 
 ## Compatibility
 
-- **MineBridge Core `1.6.0`** implements **`MineBridge-API 1.2.0`** (backward-compatible with `1.0.0` and `1.1.0` extensions).
-- **Extension lifecycle & dependencies (`1.6.0`)**: Supports semantic extension versioning, required/optional dependency constraints, deterministic dependency-ordered initialization and shutdown, diagnostic snapshots, transactional reloads, async interaction draining, and `/minebridge extensions` administrative commands.
-- **Extension services (`1.6.0`)**: Provides `DiscordRoleService` (`ROLE_MANAGEMENT`), `DiscordGuildEventRegistrar` (`GUILD_MODERATION` with `GatewayIntent.GUILD_MODERATION`), and `DiscordDirectMessageService` (`DIRECT_MESSAGES`) over Core's single JDA client.
-- **MineBridge-LinkedPlayer `1.0.0`**: Targets `MineBridge-API 1.1.0` and is compatible with `MineBridge Core >= 1.6.0` (`MineBridge-API 1.2.0`). Install/upgrade `MineBridge-1.6.0.jar` before `MineBridge-LinkedPlayer-1.0.0-all.jar`.
+- **MineBridge Core `1.7.0`** implements **`MineBridge-API 1.3.0`** (backward-compatible with `1.0.0`, `1.1.0`, and `1.2.0` extensions).
+- **Extension lifecycle & dependencies (`1.7.0`)**: Supports deferred post-enable extension activation, public `ExtensionLifecycleService` (`MineBridgeAPI#getExtensionLifecycleService()`), semantic extension versioning, required/optional dependency constraints, deterministic dependency-ordered initialization and shutdown, diagnostic snapshots, transactional reloads with failure reporting across `BOT`, `WEBHOOK`, and `HYBRID` modes, async interaction draining, and `/mb ext` (alias for `/minebridge extensions`) administrative commands.
+- **Extension services (`1.6.0+`)**: Provides `DiscordRoleService` (`ROLE_MANAGEMENT`), `DiscordGuildEventRegistrar` (`GUILD_MODERATION` with `GatewayIntent.GUILD_MODERATION`), and `DiscordDirectMessageService` (`DIRECT_MESSAGES`) over Core's single JDA client.
+- **MineBridge-LinkedPlayer `1.1.0`**: Targets `MineBridge-API 1.3.0` and requires `MineBridge Core >= 1.7.0`. Install/upgrade `MineBridge-1.7.0.jar` before `MineBridge-LinkedPlayer-1.1.0-all.jar`.
 
 ### Upgrading & Rollback
 
-- **Upgrade**: Stop the Paper server, back up `plugins/MineBridge/` and the previous `MineBridge-*.jar`, replace it with `MineBridge-1.6.0.jar`, and start the server. Check `/minebridge extensions list` after startup.
-- **Rollback**: Stop the server, replace `MineBridge-1.6.0.jar` with the backed-up previous JAR (e.g., `MineBridge-1.5.0.jar`), and restore configuration backups if needed. Note that extensions compiled against `MineBridge-API 1.2.0` dependency APIs require Core `1.6.0+`.
+- **Upgrade**: Stop the Paper server, back up `plugins/MineBridge/` and the previous `MineBridge-*.jar`, replace it with `MineBridge-1.7.0.jar`, and start the server. Check `/mb ext` after startup.
+- **Rollback**: Stop the server, replace `MineBridge-1.7.0.jar` with the backed-up previous JAR (e.g., `MineBridge-1.6.0.jar`), and restore configuration backups if needed. Note that extensions compiled against `MineBridge-API 1.2.0` dependency APIs require Core `1.6.0+`.
 
 Check the latest release and setup documentation for current Minecraft server and Java requirements before installing. Verify compatibility for the specific MineBridge release you intend to use.
 

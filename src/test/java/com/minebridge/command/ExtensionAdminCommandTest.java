@@ -110,8 +110,25 @@ class ExtensionAdminCommandTest {
         assertTrue(messages.stream().anyMatch(m -> m.contains("Diagnostics for")));
         assertTrue(messages.stream().anyMatch(m -> m.contains("DISABLED")));
 
-        assertEquals(List.of("list", "info", "enable", "disable", "reload", "diagnose"),
+        assertEquals(List.of("list", "info", "enable", "disable", "reload", "diagnose", "core-ext", "addon-ext"),
                 cmd.onTabComplete(admin, null, "mb", new String[]{"extensions", ""}));
+        assertEquals(List.of("list", "info", "enable", "disable", "reload", "diagnose", "core-ext", "addon-ext"),
+                cmd.onTabComplete(admin, null, "mb", new String[]{"ext", ""}));
+
+        // Short form: /mb ext and /mb ext <id>
+        messages.clear();
+        cmd.onCommand(admin, null, "mb", new String[]{"ext"});
+        assertTrue(messages.stream().anyMatch(m -> m.contains("core-ext")));
+
+        messages.clear();
+        cmd.onCommand(admin, null, "mb", new String[]{"ext", "core-ext"});
+        assertTrue(messages.stream().anyMatch(m -> m.contains("CoreExt")));
+
+        // Non-admin rejected for short form too
+        List<String> nonAdminMsgs = new ArrayList<>();
+        CommandSender nonAdmin = senderProxy(false, nonAdminMsgs, new AtomicReference<>());
+        cmd.onCommand(nonAdmin, null, "mb", new String[]{"ext"});
+        assertTrue(nonAdminMsgs.stream().anyMatch(m -> m.contains("Unknown command")));
         assertEquals(List.of("core-ext", "addon-ext"),
                 cmd.onTabComplete(admin, null, "mb", new String[]{"extensions", "disable", ""}));
         assertEquals(List.of("--cascade"),

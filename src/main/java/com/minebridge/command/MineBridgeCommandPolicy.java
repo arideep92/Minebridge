@@ -45,7 +45,7 @@ public final class MineBridgeCommandPolicy {
             return true;
         }
         String lower = subcommand.toLowerCase(Locale.ROOT);
-        if ("reload".equals(lower) || "extensions".equals(lower)) {
+        if ("reload".equals(lower) || "extensions".equals(lower) || "ext".equals(lower)) {
             return canAdminister;
         }
         return true;

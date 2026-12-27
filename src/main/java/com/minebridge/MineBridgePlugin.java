@@ -170,7 +170,7 @@ public final class MineBridgePlugin extends JavaPlugin {
         }
         lifecycleManager.setCommandSubsystem(commandSubsystem);
         lifecycleManager.start();
-        commandSubsystem.enableExtensions();
+        scheduleDeferredExtensionActivation(commandSubsystem);
 
         ChatListener chatListener = lifecycleManager.getChatListener();
         DiscordEventNotifier eventNotifier = lifecycleManager.getEventNotifier();
@@ -278,6 +278,30 @@ public final class MineBridgePlugin extends JavaPlugin {
 
     public CommandSubsystem getCommandSubsystem() {
         return commandSubsystem;
+    }
+
+    /**
+     * Defers initial extension activation until Paper/Bukkit completes the plugin
+     * enable sequence (tick 1 on the primary thread). Falls back to synchronous
+     * activation only when no scheduler is available (e.g. headless unit tests).
+     */
+    void scheduleDeferredExtensionActivation(CommandSubsystem subsystem) {
+        if (subsystem == null) {
+            return;
+        }
+        if (getServer() == null || getServer().getScheduler() == null) {
+            subsystem.enableExtensions();
+            return;
+        }
+        try {
+            getServer().getScheduler().runTask(this, () -> {
+                if (isEnabled() && commandSubsystem == subsystem) {
+                    subsystem.enableExtensions();
+                }
+            });
+        } catch (IllegalPluginAccessException ignored) {
+            // Plugin disabled before deferred activation could be scheduled.
+        }
     }
 
     public java.util.concurrent.Executor getMainThreadExecutor() {

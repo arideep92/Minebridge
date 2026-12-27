@@ -400,8 +400,8 @@ public final class LifecycleManager {
 
         if (currentMode == IntegrationMode.BOT && targetMode == IntegrationMode.BOT) {
             botSchedulerStarter.run();
-            reloadOrStartDiscord(candidate, null, false, callback, null);
-            reloadExtensionsIfActive();
+            List<String> failedExts = reloadExtensionsIfActive();
+            reloadOrStartDiscord(candidate, null, false, callback, null, failedExts);
             return;
         }
 
@@ -409,8 +409,9 @@ public final class LifecycleManager {
             commitCandidate(candidate);
             WebhookService activeWebhook = ensureWebhookStarted();
             updateListeners(null, activeWebhook);
-            reloadExtensionsIfActive();
-            notifyReload(callback, true, "Discord Webhook configuration reloaded successfully.");
+            List<String> failedExts = reloadExtensionsIfActive();
+            notifyReload(callback, failedExts.isEmpty(),
+                    appendExtensionFailures("Discord Webhook configuration reloaded successfully.", failedExts));
             return;
         }
 
@@ -418,8 +419,8 @@ public final class LifecycleManager {
             commitCandidate(candidate);
             WebhookService activeWebhook = ensureWebhookStarted();
             botSchedulerStarter.run();
-            reloadExtensionsIfActive();
-            reloadOrStartDiscord(candidate, activeWebhook, true, callback, null);
+            List<String> failedExts = reloadExtensionsIfActive();
+            reloadOrStartDiscord(candidate, activeWebhook, true, callback, null, failedExts);
             return;
         }
 
@@ -427,9 +428,9 @@ public final class LifecycleManager {
             commitCandidate(candidate);
             WebhookService activeWebhook = ensureWebhookStarted();
             botSchedulerStarter.run();
-            reloadExtensionsIfActive();
+            List<String> failedExts = reloadExtensionsIfActive();
             reloadOrStartDiscord(candidate, activeWebhook, true, callback,
-                    "Switched integration mode from BOT to HYBRID.");
+                    "Switched integration mode from BOT to HYBRID.", failedExts);
             return;
         }
 
@@ -439,11 +440,15 @@ public final class LifecycleManager {
             stopDiscord();
             DiscordService targetDiscord = startNewDiscord(activeWebhook);
             botSchedulerStarter.run();
-            reloadExtensionsIfActive();
+            List<String> failedExts = reloadExtensionsIfActive();
             infoLogger.accept("Switched integration mode from WEBHOOK to HYBRID.");
-            asyncRunner.accept(() -> targetDiscord.start(result ->
-                    notifyReload(callback, result != null && result.successful(),
-                            "Switched integration mode from WEBHOOK to HYBRID.")));
+            asyncRunner.accept(() -> targetDiscord.start(result -> {
+                boolean discordOk = result != null && result.successful();
+                notifyReload(callback, discordOk && failedExts.isEmpty(),
+                        appendDiscordAndExtensionFailures(
+                                "Switched integration mode from WEBHOOK to HYBRID.",
+                                discordOk, failedExts));
+            }));
             return;
         }
 
@@ -451,9 +456,9 @@ public final class LifecycleManager {
             stopWebhook();
             commitCandidate(candidate);
             botSchedulerStarter.run();
-            reloadExtensionsIfActive();
+            List<String> failedExts = reloadExtensionsIfActive();
             reloadOrStartDiscord(candidate, null, true, callback,
-                    "Switched integration mode from HYBRID to BOT.");
+                    "Switched integration mode from HYBRID to BOT.", failedExts);
             return;
         }
 
@@ -473,12 +478,15 @@ public final class LifecycleManager {
             commitCandidate(candidate);
             DiscordService targetDiscord = startNewDiscord(null);
             botSchedulerStarter.run();
-            reloadExtensionsIfActive();
+            List<String> failedExts = reloadExtensionsIfActive();
             infoLogger.accept("Switched integration mode from WEBHOOK to BOT.");
             asyncRunner.accept(() -> targetDiscord.start(result -> {
-                if (callback != null) {
-                    callback.accept(result);
-                }
+                boolean discordOk = result != null && result.successful();
+                String base = result != null && result.message() != null
+                        ? result.message()
+                        : "Switched integration mode from WEBHOOK to BOT.";
+                notifyReload(callback, discordOk && failedExts.isEmpty(),
+                        appendDiscordAndExtensionFailures(base, discordOk, failedExts));
             }));
         }
     }
@@ -559,15 +567,40 @@ public final class LifecycleManager {
         commitCandidate(candidate);
         WebhookService activeWebhook = ensureWebhookStarted();
         updateListeners(null, activeWebhook);
-        reloadExtensionsIfActive();
+        List<String> failedExts = reloadExtensionsIfActive();
         infoLogger.accept(switchMessage);
-        notifyReload(callback, true, switchMessage);
+        notifyReload(callback, failedExts.isEmpty(),
+                appendExtensionFailures(switchMessage, failedExts));
     }
 
-    private void reloadExtensionsIfActive() {
+    private List<String> reloadExtensionsIfActive() {
         if (!stopping.get() && commandSubsystem != null) {
-            commandSubsystem.reloadExtensions();
+            List<String> failed = commandSubsystem.reloadExtensionsWithFailures();
+            if (!failed.isEmpty()) {
+                warningLogger.accept("Extension reload failed for: " + String.join(", ", failed));
+            }
+            return failed;
         }
+        return List.of();
+    }
+
+    private static String appendExtensionFailures(String baseMessage, List<String> failedExts) {
+        if (failedExts == null || failedExts.isEmpty()) {
+            return baseMessage;
+        }
+        return baseMessage + " Extension reload failed for: " + String.join(", ", failedExts) + ".";
+    }
+
+    private static String appendDiscordAndExtensionFailures(
+            String baseMessage, boolean discordOk, List<String> failedExts) {
+        if (failedExts == null || failedExts.isEmpty()) {
+            return baseMessage;
+        }
+        if (discordOk) {
+            return baseMessage + " (Discord reload succeeded.) Extension reload failed for: "
+                    + String.join(", ", failedExts) + ".";
+        }
+        return baseMessage + " Extension reload failed for: " + String.join(", ", failedExts) + ".";
     }
 
     private void reloadOrStartDiscord(
@@ -575,7 +608,8 @@ public final class LifecycleManager {
             WebhookService activeWebhook,
             boolean updateListenersOnReload,
             Consumer<ReloadResult> callback,
-            String transitionMessage) {
+            String transitionMessage,
+            List<String> failedExts) {
         if (discordService != null && !discordService.isStopping()) {
             final DiscordService targetDiscord = discordService;
             long requestId = targetDiscord.beginReloadRequest();
@@ -583,12 +617,7 @@ public final class LifecycleManager {
                 if (updateListenersOnReload) {
                     updateListeners(discordService, webhookService);
                 }
-                if (transitionMessage != null) {
-                    infoLogger.accept(transitionMessage);
-                    notifyReload(callback, result != null && result.successful(), transitionMessage);
-                } else if (callback != null) {
-                    callback.accept(result);
-                }
+                deliverDiscordReloadOutcome(callback, result, transitionMessage, failedExts);
             }));
             return;
         }
@@ -600,13 +629,30 @@ public final class LifecycleManager {
         if (transitionMessage != null) {
             infoLogger.accept(transitionMessage);
         }
-        asyncRunner.accept(() -> targetDiscord.start(result -> {
-            if (transitionMessage != null) {
-                notifyReload(callback, result != null && result.successful(), transitionMessage);
-            } else if (callback != null) {
-                callback.accept(result);
-            }
-        }));
+        asyncRunner.accept(() -> targetDiscord.start(result ->
+                deliverDiscordReloadOutcome(callback, result, transitionMessage, failedExts)));
+    }
+
+    private void deliverDiscordReloadOutcome(
+            Consumer<ReloadResult> callback,
+            ReloadResult result,
+            String transitionMessage,
+            List<String> failedExts) {
+        boolean discordOk = result != null && result.successful();
+        boolean hasExtFailures = failedExts != null && !failedExts.isEmpty();
+        if (transitionMessage != null) {
+            infoLogger.accept(transitionMessage);
+            notifyReload(callback, discordOk && !hasExtFailures,
+                    appendDiscordAndExtensionFailures(transitionMessage, discordOk, failedExts));
+        } else if (hasExtFailures) {
+            String base = result != null && result.message() != null
+                    ? result.message()
+                    : (discordOk ? "Discord reloaded." : "Discord reload failed.");
+            notifyReload(callback, false,
+                    appendDiscordAndExtensionFailures(base, discordOk, failedExts));
+        } else if (callback != null) {
+            callback.accept(result);
+        }
     }
 
     private static void notifyReload(

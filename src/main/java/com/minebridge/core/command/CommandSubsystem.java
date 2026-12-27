@@ -11,6 +11,7 @@ import com.minebridge.api.discord.DiscordGuildEventRegistrar;
 import com.minebridge.api.discord.DiscordRoleService;
 import com.minebridge.api.extension.ExtensionDependency;
 import com.minebridge.api.extension.ExtensionDescriptor;
+import com.minebridge.api.extension.ExtensionLifecycleService;
 import com.minebridge.api.extension.MineBridgeBootstrap;
 import com.minebridge.api.extension.MineBridgeCapability;
 import com.minebridge.api.extension.MineBridgeExtension;
@@ -76,7 +77,7 @@ import java.util.logging.Logger;
  */
 public final class CommandSubsystem {
 
-    public static final ApiVersion SUPPORTED_API_VERSION = new ApiVersion(1, 2, 0);
+    public static final ApiVersion SUPPORTED_API_VERSION = new ApiVersion(1, 3, 0);
 
     private final Path extensionsRootDir;
     private final Logger parentLogger;
@@ -165,7 +166,7 @@ public final class CommandSubsystem {
         this.shutdownGracePeriodNanos = shutdownGracePeriodNanos;
         this.nanoTimeSource = Objects.requireNonNull(nanoTimeSource, "nanoTimeSource must not be null");
 
-        this.api = new CoreMineBridgeAPI(coreVersion, modeSupplier);
+        this.api = new CoreMineBridgeAPI(coreVersion, modeSupplier, new CoreExtensionLifecycleService());
         this.bootstrap = new CoreMineBridgeBootstrap();
 
         this.router = new CommandRouter();
@@ -313,6 +314,11 @@ public final class CommandSubsystem {
      * Should be invoked during {@code MineBridgePlugin#onEnable()}.
      */
     public void enableExtensions() {
+        synchronized (initLock) {
+            if (shutdownExecuted.get() || initialExtensionsEnabled.get()) {
+                return;
+            }
+        }
         bootstrap.close();
         List<MineBridgeBootstrap.Registration> registrations = bootstrap.getRegistrations();
         ExtensionDependencyResolver.ResolutionResult resolution =
@@ -365,19 +371,32 @@ public final class CommandSubsystem {
      * Reloads all enabled extensions inside atomic registry reload transactions.
      */
     public void reloadExtensions() {
+        reloadExtensionsWithFailures();
+    }
+
+    /**
+     * Reloads all enabled extensions inside atomic registry reload transactions and
+     * returns the IDs of any extensions whose reload failed (and were rolled back).
+     */
+    public List<String> reloadExtensionsWithFailures() {
         if (shutdownExecuted.get()) {
-            return;
+            return List.of();
         }
         List<String> snapshotOrder;
         synchronized (extensionOrder) {
             snapshotOrder = new ArrayList<>(extensionOrder);
         }
+        List<String> failed = new ArrayList<>();
         for (String extId : snapshotOrder) {
             if (shutdownExecuted.get()) {
-                return;
+                break;
             }
-            lifecycleController.reload(extId);
+            ExtensionLifecycleController.LifecycleOperationResult res = lifecycleController.reload(extId);
+            if (!res.isSuccess()) {
+                failed.add(extId);
+            }
         }
+        return List.copyOf(failed);
     }
 
     boolean enableSingleExtension(MineBridgeBootstrap.Registration reg) {
@@ -838,13 +857,60 @@ public final class CommandSubsystem {
         }
     }
 
+    private final class CoreExtensionLifecycleService implements ExtensionLifecycleService {
+        @Override
+        public LifecycleState getLifecycleState(String extensionId) {
+            Objects.requireNonNull(extensionId, "extensionId must not be null");
+            if (findRegistration(extensionId) == null) {
+                return LifecycleState.UNKNOWN;
+            }
+            ExtensionDispatchGate gate = getGateIfManaged(extensionId);
+            if (gate == null) {
+                gate = dispatcher.getGates().get(extensionId);
+            }
+            if (gate == null) {
+                return isExtensionEnabled(extensionId)
+                        ? LifecycleState.ENABLED
+                        : LifecycleState.NOT_ENABLED;
+            }
+            return switch (gate.getState()) {
+                case ENABLED -> LifecycleState.ENABLED;
+                case RELOADING -> LifecycleState.RELOADING;
+                case DISABLING -> LifecycleState.DISABLING;
+                case DISABLED -> LifecycleState.DISABLED;
+            };
+        }
+
+        @Override
+        public ReloadResult reloadExtension(String extensionId) {
+            Objects.requireNonNull(extensionId, "extensionId must not be null");
+            ExtensionLifecycleController.LifecycleOperationResult op =
+                    lifecycleController.reload(extensionId);
+            ReloadStatus status = switch (op.status()) {
+                case SUCCESS -> ReloadStatus.SUCCESS;
+                case NOT_FOUND -> ReloadStatus.NOT_FOUND;
+                case INVALID_STATE -> ReloadStatus.INVALID_STATE;
+                case CONFLICTING_OPERATION -> ReloadStatus.CONFLICTING_OPERATION;
+                case SHUTDOWN_IN_PROGRESS -> ReloadStatus.SHUTDOWN_IN_PROGRESS;
+                case API_INCOMPATIBLE, DEPENDENCY_CONFLICT, DEPENDENCY_UNAVAILABLE,
+                     CALLBACK_FAILED, PARTIAL_FAILURE -> ReloadStatus.FAILED;
+            };
+            return new ReloadResult(status, op.targetExtensionId(), op.message());
+        }
+    }
+
     private static final class CoreMineBridgeAPI implements MineBridgeAPI {
         private final String coreVersion;
         private final Supplier<IntegrationMode> modeSupplier;
+        private final ExtensionLifecycleService lifecycleService;
 
-        private CoreMineBridgeAPI(String coreVersion, Supplier<IntegrationMode> modeSupplier) {
+        private CoreMineBridgeAPI(
+                String coreVersion,
+                Supplier<IntegrationMode> modeSupplier,
+                ExtensionLifecycleService lifecycleService) {
             this.coreVersion = Objects.requireNonNull(coreVersion, "coreVersion must not be null");
             this.modeSupplier = Objects.requireNonNull(modeSupplier, "modeSupplier must not be null");
+            this.lifecycleService = Objects.requireNonNull(lifecycleService, "lifecycleService must not be null");
         }
 
         @Override
@@ -861,6 +927,11 @@ public final class CommandSubsystem {
         public IntegrationMode getIntegrationMode() {
             IntegrationMode mode = modeSupplier.get();
             return mode != null ? mode : IntegrationMode.BOT;
+        }
+
+        @Override
+        public ExtensionLifecycleService getExtensionLifecycleService() {
+            return lifecycleService;
         }
     }
 

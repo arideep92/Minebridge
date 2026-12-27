@@ -87,7 +87,7 @@ public final class MineBridgeCommand implements CommandExecutor, TabCompleter {
             }
             if (canAdminister) {
                 sender.sendMessage("§f/minebridge reload §7- Reload configuration");
-                sender.sendMessage("§f/minebridge extensions §7- Manage MineBridge extensions");
+                sender.sendMessage("§f/minebridge ext §7- Manage MineBridge extensions");
             }
             return true;
         }
@@ -169,7 +169,7 @@ public final class MineBridgeCommand implements CommandExecutor, TabCompleter {
             return true;
         }
 
-        if (args[0].equalsIgnoreCase("extensions")) {
+        if (args[0].equalsIgnoreCase("extensions") || args[0].equalsIgnoreCase("ext")) {
             ExtensionAdminCommandHandler handler = resolveExtensionHandler();
             if (handler == null) {
                 sender.sendMessage("§cExtension lifecycle management is currently unavailable.");
@@ -198,7 +198,9 @@ public final class MineBridgeCommand implements CommandExecutor, TabCompleter {
                     .filter(value -> value.startsWith(args[0].toLowerCase(Locale.ROOT)))
                     .toList();
         }
-        if (args.length >= 2 && "extensions".equalsIgnoreCase(args[0]) && canAdminister) {
+        if (args.length >= 2
+                && ("extensions".equalsIgnoreCase(args[0]) || "ext".equalsIgnoreCase(args[0]))
+                && canAdminister) {
             ExtensionAdminCommandHandler handler = resolveExtensionHandler();
             if (handler != null) {
                 return handler.tabComplete(args);

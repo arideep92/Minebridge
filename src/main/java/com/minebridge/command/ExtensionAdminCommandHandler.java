@@ -30,7 +30,7 @@ public final class ExtensionAdminCommandHandler {
 
     public boolean handle(CommandSender sender, String[] args) {
         if (args.length < 2) {
-            sendUsage(sender);
+            handleList(sender, new String[]{args[0], "list"});
             return true;
         }
         String action = args[1].toLowerCase(Locale.ROOT);
@@ -41,7 +41,16 @@ public final class ExtensionAdminCommandHandler {
             case "disable" -> handleDisable(sender, args);
             case "reload" -> handleReload(sender, args);
             case "diagnose" -> handleDiagnose(sender, args);
-            default -> sendUsage(sender);
+            default -> {
+                // Support short form: /mb ext <id>
+                if (args.length == 2 && controller.inspect(args[1]).isPresent()) {
+                    handleInfo(sender, new String[]{args[0], "info", args[1]});
+                } else if (args.length == 2) {
+                    sender.sendMessage("§cUnknown extension '" + args[1] + "'. Use /mb ext list");
+                } else {
+                    sendUsage(sender);
+                }
+            }
         }
         return true;
     }
@@ -49,7 +58,19 @@ public final class ExtensionAdminCommandHandler {
     public List<String> tabComplete(String[] args) {
         if (args.length == 2) {
             String prefix = args[1].toLowerCase(Locale.ROOT);
-            return SUBCOMMANDS.stream().filter(s -> s.startsWith(prefix)).toList();
+            java.util.ArrayList<String> suggestions = new java.util.ArrayList<>();
+            for (String sub : SUBCOMMANDS) {
+                if (sub.startsWith(prefix)) {
+                    suggestions.add(sub);
+                }
+            }
+            for (ExtensionLifecycleController.ExtensionSummary entry : controller.list()) {
+                if (entry.extensionId().toLowerCase(Locale.ROOT).startsWith(prefix)
+                        && !suggestions.contains(entry.extensionId())) {
+                    suggestions.add(entry.extensionId());
+                }
+            }
+            return List.copyOf(suggestions);
         }
         if (args.length == 3) {
             String action = args[1].toLowerCase(Locale.ROOT);
@@ -211,7 +232,7 @@ public final class ExtensionAdminCommandHandler {
     }
 
     private static void sendUsage(CommandSender sender) {
-        sender.sendMessage("§cUsage: /minebridge extensions <list|info|enable|disable|reload|diagnose> [id] [--cascade]");
+        sender.sendMessage("§cUsage: /mb ext [list|<id>|info <id>|enable <id>|disable <id> [--cascade]|reload <id>|diagnose <id>]");
     }
 
     private static String formatList(List<String> items) {

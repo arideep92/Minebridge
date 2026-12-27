@@ -127,7 +127,7 @@ class ExtensionDependencyResolverTest {
                         .maximumApiVersion(new ApiVersion(1, 1, 0))
                         .build(),
                 desc("bad-ver", "not-semver").build(),
-                desc("good", "1.0.0").maximumApiVersion(new ApiVersion(1, 2, 0)).build()
+                desc("good", "1.0.0").maximumApiVersion(new ApiVersion(1, 3, 0)).build()
         ));
         assertEquals(List.of("good"), ids(result.enableOrder()));
         assertFalse(result.statuses().get("too-new").apiCompatible());

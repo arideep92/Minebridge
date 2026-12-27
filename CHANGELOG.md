@@ -5,6 +5,18 @@ versioning: breaking configuration or command changes require a major release;
 backward-compatible features use a minor release; compatible fixes use a patch
 release.
 
+## [1.7.0] - 2026-12-27
+
+### Added
+- **Deferred Post-Enable Extension Activation (`MineBridgePlugin`, `CommandSubsystem`)**: Schedules initial extension activation on Paper/Bukkit's tick-1 primary-thread barrier so dependent plugins and optional auth providers finish `onEnable()` before extensions activate (with idempotency and post-shutdown guards).
+- **Public Extension Lifecycle Service (`MineBridge-API 1.3.0`)**: Upgraded bundled API to `1.3.0` and implemented `ExtensionLifecycleService` (`MineBridgeAPI#getExtensionLifecycleService()`), allowing extensions to query lifecycle state and trigger serialized, transactional Core reloads without reflection into Core internals.
+- **Short Extension Administration Command (`/mb ext`)**: Added `/mb ext [list|<id>|info <id>|enable <id>|disable <id> [--cascade]|reload <id>|diagnose <id>]` as a concise alias for `/minebridge extensions`, gated by `minebridge.admin`, with tab completion for both actions and extension IDs.
+- **Extension Reload Failure Propagation (`CommandSubsystem`, `LifecycleManager`)**: Added `CommandSubsystem.reloadExtensionsWithFailures()` and updated `LifecycleManager` to report failed extension IDs accurately in `/mb reload` results across **all** operating modes and transitions (`BOT`, `WEBHOOK`, `HYBRID`), preserving successful Discord reload execution while never reporting total success when an extension reload fails.
+
+### Changed
+- Aligned `plugin.yml` description and usage string with the extension platform and `/mb ext` command interface.
+- CI workflow (`.github/workflows/verify.yml`) pins `MineBridge-API v1.3.0` commit `4aceded6978ba66264068646569f3dd55a19e040`.
+
 ## [1.6.0] - 2026-12-27
 
 ### Added
