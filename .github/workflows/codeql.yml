@@ -46,7 +46,7 @@ jobs:
         - language: actions
           build-mode: none
         - language: java-kotlin
-          build-mode: autobuild
+          build-mode: manual
         # CodeQL supports the following values keywords for 'language': 'actions', 'c-cpp', 'csharp', 'go', 'java-kotlin', 'javascript-typescript', 'python', 'ruby', 'rust', 'swift'
         # Use `c-cpp` to analyze code written in C, C++ or both
         # Use 'java-kotlin' to analyze code written in Java, Kotlin or both
@@ -59,11 +59,30 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@v4
 
-    # Add any setup steps before running the `github/codeql-action/init` action.
-    # This includes steps like installing compilers or runtimes (`actions/setup-node`
-    # or others). This is typically only required for manual builds.
-    # - name: Setup runtime (example)
-    #   uses: actions/setup-example@v1
+    - name: Checkout MineBridge-API
+      if: matrix.language == 'java-kotlin'
+      uses: actions/checkout@v4
+      with:
+        repository: arideep92/MineBridge-API
+        ref: 5394ba29d7abb4c3811d8e8233da8ddd324a58e3
+        path: api
+
+    - name: Setup Java 21
+      if: matrix.language == 'java-kotlin'
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '21'
+        cache: gradle
+
+    - name: Setup Gradle
+      if: matrix.language == 'java-kotlin'
+      uses: gradle/actions/setup-gradle@v6
+
+    - name: Publish MineBridge-API to isolated Maven repo
+      if: matrix.language == 'java-kotlin'
+      working-directory: api
+      run: ./gradlew --no-daemon -Dmaven.repo.local="${{ runner.temp }}/m2" check publishToMavenLocal
 
     # Initializes the CodeQL tools for scanning.
     - name: Initialize CodeQL
@@ -84,16 +103,10 @@ jobs:
     # to build your code.
     # ℹ️ Command-line programs to run using the OS shell.
     # 📚 See https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idstepsrun
-    - name: Run manual build steps
-      if: matrix.build-mode == 'manual'
+    - name: Build MineBridge-Core for CodeQL
+      if: matrix.build-mode == 'manual' && matrix.language == 'java-kotlin'
       shell: bash
-      run: |
-        echo 'If you are using a "manual" build mode for one or more of the' \
-          'languages you are analyzing, replace this with the commands to build' \
-          'your code, for example:'
-        echo '  make bootstrap'
-        echo '  make release'
-        exit 1
+      run: ./gradlew --no-daemon -Pminebridge.useCompositeApi=false -Dmaven.repo.local="${{ runner.temp }}/m2" clean compileJava compileTestJava
 
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@v4
