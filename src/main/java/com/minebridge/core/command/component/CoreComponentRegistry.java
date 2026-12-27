@@ -140,6 +140,14 @@ public final class CoreComponentRegistry {
         }
     }
 
+    public int getCommittedRouteCount(String extensionId) {
+        Objects.requireNonNull(extensionId, "extensionId must not be null");
+        synchronized (registryLock) {
+            ExtensionRecord record = extensions.get(extensionId);
+            return record != null ? record.committed.size() : 0;
+        }
+    }
+
     public void beginShutdown() {
         synchronized (registryLock) {
             shuttingDown = true;

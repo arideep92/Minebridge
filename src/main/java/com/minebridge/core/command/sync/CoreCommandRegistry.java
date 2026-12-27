@@ -239,6 +239,19 @@ public final class CoreCommandRegistry {
         }
     }
 
+    public int getCommittedCommandCount(String extensionId) {
+        Objects.requireNonNull(extensionId, "extensionId must not be null");
+        synchronized (registryLock) {
+            int count = 0;
+            for (OwnedCommand entry : committedEntries.values()) {
+                if (entry.ownerId().equals(extensionId)) {
+                    count++;
+                }
+            }
+            return count;
+        }
+    }
+
     private Map<EntryKey, SlashCommandDefinition> copyCommittedForOwner(String extensionId) {
         Map<EntryKey, SlashCommandDefinition> copy = new LinkedHashMap<>();
         for (Map.Entry<EntryKey, OwnedCommand> entry : committedEntries.entrySet()) {

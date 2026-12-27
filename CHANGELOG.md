@@ -5,11 +5,15 @@ versioning: breaking configuration or command changes require a major release;
 backward-compatible features use a minor release; compatible fixes use a patch
 release.
 
-## [1.6.0] - 2026-12-13
+## [1.6.0] - 2026-12-27
 
 ### Added
+- **MineBridge API `1.2.0` & Extension Lifecycle / Dependency Management**:
+  - Upgraded bundled `MineBridge-API` to `1.2.0` (backward-compatible with `1.0.0` and `1.1.0` extensions).
+  - **Phase 2 — Lifecycle Reliability**: Transactional extension reloads with registry rollback, dispatch generation protection, shutdown race protection, and lifecycle transition regression tests.
+  - **Phase 3 Milestone 1 — Versioning, Dependencies & Diagnostics**: Semantic extension versioning (`ExtensionVersion`, `ExtensionVersionRange`), required/optional `ExtensionDependency` metadata, `ExtensionDependencyResolver` graph resolution, deterministic initialization and shutdown ordering, and `ExtensionDiagnosticSnapshot` / `ExtensionDiagnosticsService`.
+  - **Phase 3 Milestone 2 — Lifecycle Control & Admin Commands**: `ExtensionLifecycleController` supporting individual extension enable/disable/reload, dependency-aware cascading disable (`--cascade`), asynchronous interaction draining, lifecycle concurrency protections, and `/minebridge extensions <list|info|enable|disable|reload|diagnose>` gated by `minebridge.admin`.
 - **MineBridge API `1.1.0` & Discord Extension Services (`com.minebridge.core.discord.*`, `CommandSubsystem`, `DiscordService`)**:
-  - Upgraded `MineBridgeAPI` to `1.1.0` (backward-compatible with `1.0.0` extensions).
   - Added `CoreDiscordRoleService` (`DiscordRoleService`) validating `MANAGE_ROLES`, role hierarchy (`canInteract`), and non-blocking JDA execution with explicit `UNAVAILABLE` / `PERMISSION_DENIED` / `NOT_FOUND` / `RATE_LIMITED` / `FAILED` outcomes.
   - Added `CoreDiscordDirectMessageService` (`DiscordDirectMessageService`) distinguishing `SUCCESS`, `BLOCKED`, `NOT_FOUND`, `RATE_LIMITED`, `UNAVAILABLE`, and `FAILED`.
   - Added `CoreGuildEventHub` (`DiscordGuildEventRegistrar`) enabling `GatewayIntent.GUILD_MODERATION`, deduplicating gateway replays, honoring `ExtensionDispatchGate`, and cleaning up listeners on extension disable and Core shutdown.

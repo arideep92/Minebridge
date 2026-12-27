@@ -150,4 +150,14 @@ public final class CoreMetricsRecorder {
         AtomicLong count = perExtensionShutdownStragglers.get(label);
         return count != null ? count.get() : 0L;
     }
+
+    public long getPerExtensionHandlerTimeouts(String label) {
+        AtomicLong count = perExtensionHandlerTimeouts.get(label);
+        return count != null ? count.get() : 0L;
+    }
+
+    public long getPerExtensionLifecycleFailures(String label) {
+        AtomicLong count = perExtensionLifecycleFailures.get(label);
+        return count != null ? count.get() : 0L;
+    }
 }

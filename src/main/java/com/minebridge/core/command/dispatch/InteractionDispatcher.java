@@ -174,12 +174,17 @@ public final class InteractionDispatcher {
     private volatile DispatchObserver observer = DispatchObserver.NOOP;
 
     private static final class InFlightExecution {
+        final String extensionId;
         final CompletionStage<Void> stage;
         final AtomicBoolean observationFinished;
         volatile ScheduledFuture<?> timeoutTask;
         volatile ScheduledFuture<?> ackSafetyTask;
 
-        InFlightExecution(CompletionStage<Void> stage, AtomicBoolean observationFinished) {
+        InFlightExecution(
+                String extensionId,
+                CompletionStage<Void> stage,
+                AtomicBoolean observationFinished) {
+            this.extensionId = extensionId;
             this.stage = stage;
             this.observationFinished = observationFinished;
         }
@@ -276,6 +281,41 @@ public final class InteractionDispatcher {
             bestEffortCancel(exec.stage);
         }
         activeExecutions.clear();
+        return detachedCount;
+    }
+
+    /**
+     * Detaches Core observation and best-effort cancels outstanding handler futures and timeout
+     * tasks belonging to {@code extensionId} without affecting other extensions or global shutdown state.
+     */
+    public int detachAndCancelStragglers(String extensionId) {
+        Objects.requireNonNull(extensionId, "extensionId must not be null");
+        int detachedCount = 0;
+        for (InFlightExecution exec : activeExecutions) {
+            if (!extensionId.equals(exec.extensionId)) {
+                continue;
+            }
+            if (activeExecutions.remove(exec)) {
+                if (exec.observationFinished.compareAndSet(false, true)) {
+                    detachedCount++;
+                }
+                ScheduledFuture<?> task = exec.timeoutTask;
+                if (task != null) {
+                    try {
+                        task.cancel(false);
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+                ScheduledFuture<?> safetyTask = exec.ackSafetyTask;
+                if (safetyTask != null) {
+                    try {
+                        safetyTask.cancel(false);
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+                bestEffortCancel(exec.stage);
+            }
+        }
         return detachedCount;
     }
 
@@ -608,7 +648,7 @@ public final class InteractionDispatcher {
             return;
         }
 
-        InFlightExecution execution = new InFlightExecution(stage, observationFinished);
+        InFlightExecution execution = new InFlightExecution(extensionId, stage, observationFinished);
         activeExecutions.add(execution);
         if (detachedOnShutdown) {
             activeExecutions.remove(execution);
@@ -733,7 +773,7 @@ public final class InteractionDispatcher {
             return;
         }
 
-        InFlightExecution execution = new InFlightExecution(stage, observationFinished);
+        InFlightExecution execution = new InFlightExecution(route.extensionId(), stage, observationFinished);
         activeExecutions.add(execution);
         if (detachedOnShutdown) {
             activeExecutions.remove(execution);

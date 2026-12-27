@@ -19,7 +19,7 @@ repositories {
 
 dependencies {
     compileOnly 'org.spigotmc:spigot-api:1.20.6-R0.1-SNAPSHOT'
-    implementation 'com.minebridge:minebridge-api:1.1.0'
+    implementation 'com.minebridge:minebridge-api:1.2.0'
     implementation('net.dv8tion:JDA:5.6.1') {
         // MineBridge does not use Discord voice/audio features.
         exclude group: 'club.minnced', module: 'opus-java'
@@ -114,6 +114,8 @@ tasks.register('verifyCoreJar') {
         }
         boolean hasPluginYml = false
         boolean hasApiClass = false
+        boolean hasApi120Version = false
+        boolean hasApi120Dependency = false
         boolean hasRelocatedJda = false
         new java.util.jar.JarFile(jarFile).withCloseable { jf ->
             jf.entries().each { entry ->
@@ -122,6 +124,12 @@ tasks.register('verifyCoreJar') {
                 }
                 if (entry.name == 'com/minebridge/api/discord/DiscordRoleService.class') {
                     hasApiClass = true
+                }
+                if (entry.name == 'com/minebridge/api/extension/ExtensionVersion.class') {
+                    hasApi120Version = true
+                }
+                if (entry.name == 'com/minebridge/api/extension/ExtensionDependency.class') {
+                    hasApi120Dependency = true
                 }
                 if (entry.name.startsWith('net/dv8tion/')) {
                     throw new GradleException("Unrelocated JDA class found in Core JAR: ${entry.name}")
@@ -134,8 +142,8 @@ tasks.register('verifyCoreJar') {
         if (!hasPluginYml) {
             throw new GradleException('Core Shadow JAR is missing plugin.yml')
         }
-        if (!hasApiClass) {
-            throw new GradleException('Core Shadow JAR is missing unrelocated MineBridge-API 1.1.0 classes')
+        if (!hasApiClass || !hasApi120Version || !hasApi120Dependency) {
+            throw new GradleException('Core Shadow JAR is missing unrelocated MineBridge-API 1.2.0 classes')
         }
         if (!hasRelocatedJda) {
             throw new GradleException('Core Shadow JAR is missing relocated JDA classes')

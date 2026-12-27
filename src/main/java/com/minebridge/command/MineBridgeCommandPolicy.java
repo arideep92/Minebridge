@@ -30,10 +30,25 @@ public final class MineBridgeCommandPolicy {
         return List.copyOf(commands);
     }
 
+    public static List<String> visibleTopLevelCommands(
+            boolean canAdminister, boolean serverStatusEnabled, boolean playerListEnabled) {
+        ArrayList<String> commands = new ArrayList<>(
+                visibleCommands(canAdminister, serverStatusEnabled, playerListEnabled));
+        if (canAdminister) {
+            commands.add("extensions");
+        }
+        return List.copyOf(commands);
+    }
+
     public static boolean canExecute(String subcommand, boolean canAdminister) {
-        return subcommand == null
-                || !"reload".equals(subcommand.toLowerCase(Locale.ROOT))
-                || canAdminister;
+        if (subcommand == null) {
+            return true;
+        }
+        String lower = subcommand.toLowerCase(Locale.ROOT);
+        if ("reload".equals(lower) || "extensions".equals(lower)) {
+            return canAdminister;
+        }
+        return true;
     }
 
     public static boolean canExecute(

@@ -276,6 +276,20 @@ public final class MineBridgePlugin extends JavaPlugin {
         MineBridgeSlf4jProvider.clearDelegateLogger(getLogger());
     }
 
+    public CommandSubsystem getCommandSubsystem() {
+        return commandSubsystem;
+    }
+
+    public java.util.concurrent.Executor getMainThreadExecutor() {
+        return task -> {
+            if (getServer() != null && getServer().getScheduler() != null) {
+                getServer().getScheduler().runTask(this, task);
+            } else {
+                task.run();
+            }
+        };
+    }
+
     public void reloadMineBridge(Consumer<ReloadResult> callback) {
         if (lifecycleManager != null) {
             lifecycleManager.reload(result -> {

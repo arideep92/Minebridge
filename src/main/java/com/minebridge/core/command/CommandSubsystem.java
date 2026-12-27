@@ -9,6 +9,7 @@ import com.minebridge.api.component.ComponentRegistrar;
 import com.minebridge.api.discord.DiscordDirectMessageService;
 import com.minebridge.api.discord.DiscordGuildEventRegistrar;
 import com.minebridge.api.discord.DiscordRoleService;
+import com.minebridge.api.extension.ExtensionDependency;
 import com.minebridge.api.extension.ExtensionDescriptor;
 import com.minebridge.api.extension.MineBridgeBootstrap;
 import com.minebridge.api.extension.MineBridgeCapability;
@@ -29,6 +30,8 @@ import com.minebridge.core.command.resilience.InteractionFailureClassifier;
 import com.minebridge.core.command.resilience.CoreShutdownCoordinator;
 import com.minebridge.core.command.resilience.DiagnosticContext;
 import com.minebridge.core.command.resilience.DiscordRecoveryListener;
+import com.minebridge.core.command.resilience.ExtensionDependencyResolver;
+import com.minebridge.core.command.resilience.ExtensionDiagnosticsService;
 import com.minebridge.core.command.resilience.ExtensionHealthMonitor;
 import com.minebridge.core.command.sync.CoreCommandRegistry;
 import com.minebridge.core.command.sync.DiscordCommandSyncAdapter;
@@ -73,7 +76,7 @@ import java.util.logging.Logger;
  */
 public final class CommandSubsystem {
 
-    public static final ApiVersion SUPPORTED_API_VERSION = new ApiVersion(1, 1, 0);
+    public static final ApiVersion SUPPORTED_API_VERSION = new ApiVersion(1, 2, 0);
 
     private final Path extensionsRootDir;
     private final Logger parentLogger;
@@ -115,6 +118,12 @@ public final class CommandSubsystem {
 
     private final Map<String, ManagedExtension> managedExtensions = new ConcurrentHashMap<>();
     private final List<String> extensionOrder = Collections.synchronizedList(new ArrayList<>());
+    private final ExtensionDependencyResolver dependencyResolver = new ExtensionDependencyResolver();
+    private final AtomicReference<ExtensionDependencyResolver.ResolutionResult> lastResolutionResult =
+            new AtomicReference<>(ExtensionDependencyResolver.ResolutionResult.empty());
+    private final Map<String, List<String>> runtimeErrorsByExt = new ConcurrentHashMap<>();
+    private final ExtensionDiagnosticsService diagnosticsService;
+    private final ExtensionLifecycleController lifecycleController;
 
     public CommandSubsystem(
             String coreVersion,
@@ -208,6 +217,18 @@ public final class CommandSubsystem {
         this.roleService = new CoreDiscordRoleService(activeJda::get, api::getIntegrationMode);
         this.directMessageService = new CoreDiscordDirectMessageService(activeJda::get, api::getIntegrationMode);
         this.guildEventHub = new CoreGuildEventHub(slashExecutor, dispatcher::getOrCreateGate, this.parentLogger);
+        this.diagnosticsService = new ExtensionDiagnosticsService(
+                this.healthMonitor,
+                this.metrics,
+                this.registry,
+                this.componentRegistry,
+                this.lastResolutionResult::get,
+                extId -> {
+                    ManagedExtension managed = managedExtensions.get(extId);
+                    return managed != null ? managed.gate : null;
+                },
+                extId -> runtimeErrorsByExt.getOrDefault(extId, List.of()));
+        this.lifecycleController = new ExtensionLifecycleController(this);
     }
 
     public MineBridgeAPI getApi() {
@@ -270,74 +291,67 @@ public final class CommandSubsystem {
         return metrics;
     }
 
+    public ExtensionDiagnosticsService getDiagnosticsService() {
+        return diagnosticsService;
+    }
+
+    public ExtensionDependencyResolver.ResolutionResult getLastResolutionResult() {
+        return lastResolutionResult.get();
+    }
+
+    public ExtensionLifecycleController getLifecycleController() {
+        return lifecycleController;
+    }
+
     void awaitPendingSyncTasks() throws Exception {
         CompletableFuture.runAsync(() -> {}, syncDispatchExecutor).get(2, java.util.concurrent.TimeUnit.SECONDS);
     }
 
     /**
-     * Closes bootstrap registration and enables all compatible registered extensions.
+     * Closes bootstrap registration, validates compatibility and dependencies, and enables
+     * all eligible extensions in deterministic topological dependency order.
      * Should be invoked during {@code MineBridgePlugin#onEnable()}.
      */
     public void enableExtensions() {
         bootstrap.close();
         List<MineBridgeBootstrap.Registration> registrations = bootstrap.getRegistrations();
-        for (MineBridgeBootstrap.Registration reg : registrations) {
-            ExtensionDescriptor descriptor = reg.getDescriptor();
-            String extId = descriptor.getId();
-            if (!SUPPORTED_API_VERSION.isCompatibleWith(descriptor.getMinimumApiVersion())) {
+        ExtensionDependencyResolver.ResolutionResult resolution =
+                dependencyResolver.resolve(registrations, SUPPORTED_API_VERSION);
+        lastResolutionResult.set(resolution);
+
+        for (ExtensionDependencyResolver.ExtensionResolutionStatus status : resolution.statuses().values()) {
+            String extId = status.extensionId();
+            for (String warning : status.warnings()) {
+                warnLogger.accept("[extensionId=" + extId + "] " + warning);
+            }
+            if (!status.eligibleForEnable()) {
                 healthMonitor.recordEnableFailure(extId);
                 metrics.recordLifecycleFailure(extId);
-                warnLogger.accept("[extensionId=" + extId + "] Incompatible minimum API version "
-                        + descriptor.getMinimumApiVersion() + " (core supports " + SUPPORTED_API_VERSION + ")");
+                for (String error : status.errors()) {
+                    warnLogger.accept("[extensionId=" + extId + "] " + error);
+                }
+            }
+        }
+
+        Set<String> failedDuringEnable = new LinkedHashSet<>();
+        for (MineBridgeBootstrap.Registration reg : resolution.enableOrder()) {
+            ExtensionDescriptor descriptor = reg.getDescriptor();
+            String extId = descriptor.getId();
+
+            String failedReq = findFailedRequiredDependency(descriptor, failedDuringEnable);
+            if (failedReq != null) {
+                failedDuringEnable.add(extId);
+                healthMonitor.recordEnableFailure(extId);
+                metrics.recordLifecycleFailure(extId);
+                String msg = "Required dependency '" + failedReq + "' failed to enable";
+                runtimeErrorsByExt.computeIfAbsent(extId, ignored -> Collections.synchronizedList(new ArrayList<>()))
+                        .add(msg);
+                warnLogger.accept("[extensionId=" + extId + "] " + msg);
                 continue;
             }
 
-            ExtensionDispatchGate gate = dispatcher.getOrCreateGate(extId);
-            long generation = registry.beginEnable(extId);
-            componentRegistry.beginEnable(extId, generation);
-            SlashCommandRegistrar registrar = reg.getRequiredCapabilities().contains(MineBridgeCapability.SLASH_COMMANDS)
-                    ? registry.createRegistrar(extId)
-                    : null;
-            ComponentRegistrar componentRegistrar =
-                    reg.getRequiredCapabilities().contains(MineBridgeCapability.INTERACTIVE_COMPONENTS)
-                            ? componentRegistry.createRegistrar(extId)
-                            : null;
-            DiscordRoleService extRoleService =
-                    reg.getRequiredCapabilities().contains(MineBridgeCapability.ROLE_MANAGEMENT)
-                            ? roleService
-                            : null;
-            DiscordGuildEventRegistrar extGuildEvents =
-                    reg.getRequiredCapabilities().contains(MineBridgeCapability.GUILD_MODERATION)
-                            ? guildEventHub.createRegistrar(extId)
-                            : null;
-            DiscordDirectMessageService extDirectMessages =
-                    reg.getRequiredCapabilities().contains(MineBridgeCapability.DIRECT_MESSAGES)
-                            ? directMessageService
-                            : null;
-            CoreExtensionContext context = createExtensionContext(
-                    descriptor, registrar, componentRegistrar,
-                    extRoleService, extGuildEvents, extDirectMessages);
-            ManagedExtension managed = new ManagedExtension(reg, context, gate);
-
-            try {
-                reg.getExtension().onExtensionEnable(context);
-                registry.commitEnable(extId);
-                componentRegistry.commitEnable(extId);
-                gate.enable(generation);
-                healthMonitor.recordEnableSuccess(extId);
-                managed.enabled = true;
-                managedExtensions.put(extId, managed);
-                extensionOrder.add(extId);
-                infoLogger.accept("Enabled MineBridge extension '" + extId + "' v" + descriptor.getVersion());
-            } catch (Throwable t) {
-                registry.rollbackEnable(extId);
-                componentRegistry.rollbackEnable(extId);
-                gate.markDisabled();
-                healthMonitor.recordEnableFailure(extId);
-                metrics.recordLifecycleFailure(extId);
-                // One extension's startup failure is isolated, but the failure itself must be
-                // reported with extension identity and its full stack trace, not just the message.
-                reportLifecycleFailure(extId, "enable", generation, t);
+            if (!enableSingleExtension(reg)) {
+                failedDuringEnable.add(extId);
             }
         }
 
@@ -362,32 +376,189 @@ public final class CommandSubsystem {
             if (shutdownExecuted.get()) {
                 return;
             }
-            ManagedExtension managed = managedExtensions.get(extId);
-            if (managed == null || !managed.enabled) {
-                continue;
+            lifecycleController.reload(extId);
+        }
+    }
+
+    boolean enableSingleExtension(MineBridgeBootstrap.Registration reg) {
+        ExtensionDescriptor descriptor = reg.getDescriptor();
+        String extId = descriptor.getId();
+        ExtensionDispatchGate gate = dispatcher.getOrCreateGate(extId);
+        long generation = registry.beginEnable(extId);
+        componentRegistry.beginEnable(extId, generation);
+        SlashCommandRegistrar registrar = reg.getRequiredCapabilities().contains(MineBridgeCapability.SLASH_COMMANDS)
+                ? registry.createRegistrar(extId)
+                : null;
+        ComponentRegistrar componentRegistrar =
+                reg.getRequiredCapabilities().contains(MineBridgeCapability.INTERACTIVE_COMPONENTS)
+                        ? componentRegistry.createRegistrar(extId)
+                        : null;
+        DiscordRoleService extRoleService =
+                reg.getRequiredCapabilities().contains(MineBridgeCapability.ROLE_MANAGEMENT)
+                        ? roleService
+                        : null;
+        DiscordGuildEventRegistrar extGuildEvents =
+                reg.getRequiredCapabilities().contains(MineBridgeCapability.GUILD_MODERATION)
+                        ? guildEventHub.createRegistrar(extId)
+                        : null;
+        DiscordDirectMessageService extDirectMessages =
+                reg.getRequiredCapabilities().contains(MineBridgeCapability.DIRECT_MESSAGES)
+                        ? directMessageService
+                        : null;
+        CoreExtensionContext context = createExtensionContext(
+                descriptor, registrar, componentRegistrar,
+                extRoleService, extGuildEvents, extDirectMessages);
+        ManagedExtension managed = new ManagedExtension(reg, context, gate);
+
+        try {
+            reg.getExtension().onExtensionEnable(context);
+            registry.commitEnable(extId);
+            componentRegistry.commitEnable(extId);
+            gate.enable(generation);
+            healthMonitor.recordEnableSuccess(extId);
+            managed.enabled = true;
+            managedExtensions.put(extId, managed);
+            synchronized (extensionOrder) {
+                if (!extensionOrder.contains(extId)) {
+                    extensionOrder.add(extId);
+                }
             }
-            long previousGeneration = managed.gate.getCurrentGeneration();
-            long nextGeneration = registry.beginReload(extId);
-            componentRegistry.beginReload(extId, nextGeneration);
-            guildEventHub.beginReload(extId);
-            managed.gate.beginReload(nextGeneration);
+            infoLogger.accept("Enabled MineBridge extension '" + extId + "' v" + descriptor.getVersion());
+            return true;
+        } catch (Throwable t) {
+            registry.rollbackEnable(extId);
+            componentRegistry.rollbackEnable(extId);
+            gate.markDisabled();
+            healthMonitor.recordEnableFailure(extId);
+            metrics.recordLifecycleFailure(extId);
+            runtimeErrorsByExt.computeIfAbsent(extId, ignored -> Collections.synchronizedList(new ArrayList<>()))
+                    .add("Enable failed: " + t.getClass().getSimpleName()
+                            + (t.getMessage() != null ? ": " + t.getMessage() : ""));
+            // One extension's startup failure is isolated, but the failure itself must be
+            // reported with extension identity and its full stack trace, not just the message.
+            reportLifecycleFailure(extId, "enable", generation, t);
+            return false;
+        }
+    }
+
+    boolean reloadSingleExtension(String extId) {
+        ManagedExtension managed = managedExtensions.get(extId);
+        if (managed == null || !managed.enabled || shutdownExecuted.get()) {
+            return false;
+        }
+        long previousGeneration = managed.gate.getCurrentGeneration();
+        long nextGeneration = registry.beginReload(extId);
+        componentRegistry.beginReload(extId, nextGeneration);
+        guildEventHub.beginReload(extId);
+        managed.gate.beginReload(nextGeneration);
+        try {
+            managed.registration.getExtension().onExtensionReload(managed.context);
+            registry.commitReload(extId);
+            componentRegistry.commitReload(extId);
+            guildEventHub.commitReload(extId);
+            managed.gate.finishReload();
+            healthMonitor.recordReloadSuccess(extId);
+            runtimeErrorsByExt.remove(extId);
+            return true;
+        } catch (Throwable t) {
+            registry.rollbackReload(extId);
+            componentRegistry.rollbackReload(extId);
+            guildEventHub.rollbackReload(extId);
+            managed.gate.rollbackReload(previousGeneration);
+            healthMonitor.recordReloadFailureWithRollback(extId);
+            metrics.recordLifecycleFailure(extId);
+            runtimeErrorsByExt.computeIfAbsent(extId, ignored -> Collections.synchronizedList(new ArrayList<>()))
+                    .add("Reload failed: " + t.getClass().getSimpleName()
+                            + (t.getMessage() != null ? ": " + t.getMessage() : ""));
+            reportLifecycleFailure(extId, "reload; rolled back", nextGeneration, t);
+            return false;
+        }
+    }
+
+    boolean completeSingleExtensionDisable(String extId) {
+        ManagedExtension managed = managedExtensions.remove(extId);
+        synchronized (extensionOrder) {
+            extensionOrder.remove(extId);
+        }
+        boolean clean = true;
+        if (managed != null && managed.enabled) {
+            managed.enabled = false;
+            guildEventHub.clearExtension(extId);
             try {
-                managed.registration.getExtension().onExtensionReload(managed.context);
-                registry.commitReload(extId);
-                componentRegistry.commitReload(extId);
-                guildEventHub.commitReload(extId);
-                managed.gate.finishReload();
-                healthMonitor.recordReloadSuccess(extId);
+                managed.registration.getExtension().onExtensionDisable();
             } catch (Throwable t) {
-                registry.rollbackReload(extId);
-                componentRegistry.rollbackReload(extId);
-                guildEventHub.rollbackReload(extId);
-                managed.gate.rollbackReload(previousGeneration);
-                healthMonitor.recordReloadFailureWithRollback(extId);
+                clean = false;
                 metrics.recordLifecycleFailure(extId);
-                reportLifecycleFailure(extId, "reload; rolled back", nextGeneration, t);
+                runtimeErrorsByExt.computeIfAbsent(extId, ignored -> Collections.synchronizedList(new ArrayList<>()))
+                        .add("Disable failed: " + t.getClass().getSimpleName()
+                                + (t.getMessage() != null ? ": " + t.getMessage() : ""));
+                reportLifecycleFailure(extId, "disable", managed.gate.getCurrentGeneration(), t);
             }
         }
+        registry.disableExtension(extId);
+        componentRegistry.disableExtension(extId);
+        ExtensionDispatchGate gate = managed != null ? managed.gate : dispatcher.getGates().get(extId);
+        if (gate != null) {
+            gate.markDisabled();
+        }
+        healthMonitor.recordDisable(extId);
+        return clean;
+    }
+
+    boolean isShutdownStarted() {
+        return shutdownExecuted.get();
+    }
+
+    MineBridgeBootstrap.Registration findRegistration(String extensionId) {
+        for (MineBridgeBootstrap.Registration reg : bootstrap.getRegistrations()) {
+            if (reg.getDescriptor().getId().equals(extensionId)) {
+                return reg;
+            }
+        }
+        return null;
+    }
+
+    List<MineBridgeBootstrap.Registration> getBootstrapRegistrations() {
+        return bootstrap.getRegistrations();
+    }
+
+    boolean isExtensionEnabled(String extensionId) {
+        ManagedExtension managed = managedExtensions.get(extensionId);
+        return managed != null && managed.enabled;
+    }
+
+    List<String> getEnabledExtensionOrderSnapshot() {
+        synchronized (extensionOrder) {
+            return List.copyOf(extensionOrder);
+        }
+    }
+
+    ExtensionDispatchGate getGateIfManaged(String extensionId) {
+        ManagedExtension managed = managedExtensions.get(extensionId);
+        return managed != null ? managed.gate : null;
+    }
+
+    long getShutdownGracePeriodNanos() {
+        return shutdownGracePeriodNanos;
+    }
+
+    Executor getLifecycleAsyncExecutor() {
+        return syncDispatchExecutor;
+    }
+
+    ExtensionDependencyResolver.ResolutionResult refreshResolutionSnapshot() {
+        ExtensionDependencyResolver.ResolutionResult resolution =
+                dependencyResolver.resolve(bootstrap.getRegistrations(), SUPPORTED_API_VERSION);
+        lastResolutionResult.set(resolution);
+        return resolution;
+    }
+
+    void clearRuntimeErrors(String extensionId) {
+        runtimeErrorsByExt.remove(extensionId);
+    }
+
+    List<String> getRuntimeErrors(String extensionId) {
+        return List.copyOf(runtimeErrorsByExt.getOrDefault(extensionId, List.of()));
     }
 
     public void clearActiveJda() {
@@ -476,6 +647,16 @@ public final class CommandSubsystem {
                 dispatcher::detachAndCancelStragglers);
         guildEventHub.shutdown();
         return result;
+    }
+
+    private static String findFailedRequiredDependency(
+            ExtensionDescriptor descriptor, Set<String> failedDuringEnable) {
+        for (ExtensionDependency dep : descriptor.getDependencies()) {
+            if (dep.isRequired() && failedDuringEnable.contains(dep.extensionId())) {
+                return dep.extensionId();
+            }
+        }
+        return null;
     }
 
     private CoreExtensionContext createExtensionContext(

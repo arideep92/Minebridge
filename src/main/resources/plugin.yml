@@ -9,7 +9,7 @@ softdepend: [LuckPerms, Vault, Essentials, Multiverse-Core, PlaceholderAPI]
 commands:
   minebridge:
     description: Manage the MineBridge Discord integration
-    usage: /minebridge <help|status|server|players|reload>
+    usage: /minebridge <help|status|server|players|reload|extensions>
     aliases: [mb]
 
 permissions:

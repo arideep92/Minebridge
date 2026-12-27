@@ -2,6 +2,8 @@ package com.minebridge.command;
 
 import com.minebridge.MineBridgePlugin;
 import com.minebridge.config.ConfigManager;
+import com.minebridge.core.command.CommandSubsystem;
+import com.minebridge.core.command.ExtensionLifecycleController;
 import com.minebridge.discord.DiscordService;
 import com.minebridge.discord.ReloadResult;
 import org.bukkit.command.Command;
@@ -12,6 +14,7 @@ import org.bukkit.entity.Player;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 
 public final class MineBridgeCommand implements CommandExecutor, TabCompleter {
@@ -19,11 +22,23 @@ public final class MineBridgeCommand implements CommandExecutor, TabCompleter {
     private final MineBridgePlugin plugin;
     private final DiscordService discord;
     private final ConfigManager config;
+    private final ExtensionLifecycleController explicitController;
+    private final Executor explicitMainThreadExecutor;
 
     public MineBridgeCommand(MineBridgePlugin plugin, DiscordService discord) {
+        this(plugin, discord, null, null);
+    }
+
+    public MineBridgeCommand(
+            MineBridgePlugin plugin,
+            DiscordService discord,
+            ExtensionLifecycleController controller,
+            Executor mainThreadExecutor) {
         this.plugin = plugin;
         this.discord = discord;
         this.config = plugin != null ? plugin.getConfigManager() : null;
+        this.explicitController = controller;
+        this.explicitMainThreadExecutor = mainThreadExecutor;
     }
 
     public MineBridgeCommand(MineBridgePlugin plugin) {
@@ -72,6 +87,7 @@ public final class MineBridgeCommand implements CommandExecutor, TabCompleter {
             }
             if (canAdminister) {
                 sender.sendMessage("§f/minebridge reload §7- Reload configuration");
+                sender.sendMessage("§f/minebridge extensions §7- Manage MineBridge extensions");
             }
             return true;
         }
@@ -153,6 +169,15 @@ public final class MineBridgeCommand implements CommandExecutor, TabCompleter {
             return true;
         }
 
+        if (args[0].equalsIgnoreCase("extensions")) {
+            ExtensionAdminCommandHandler handler = resolveExtensionHandler();
+            if (handler == null) {
+                sender.sendMessage("§cExtension lifecycle management is currently unavailable.");
+                return true;
+            }
+            return handler.handle(sender, args);
+        }
+
         sender.sendMessage("§cUnknown command. Use /minebridge help");
         return true;
     }
@@ -160,17 +185,43 @@ public final class MineBridgeCommand implements CommandExecutor, TabCompleter {
     @Override
     public List<String> onTabComplete(
             CommandSender sender, Command command, String alias, String[] args) {
+        boolean canAdminister = sender.hasPermission("minebridge.admin");
         if (args.length == 1) {
             ConfigManager.Settings settings = config != null ? config.currentSettings() : null;
             boolean serverStatusEnabled = settings != null && settings.serverStatusEnabled();
             boolean playerListEnabled = settings != null && settings.playerListEnabled();
-            return MineBridgeCommandPolicy.visibleCommands(
-                            sender.hasPermission("minebridge.admin"),
-                            serverStatusEnabled,
-                            playerListEnabled).stream()
+            boolean includeExtensions = canAdminister && resolveExtensionHandler() != null;
+            List<String> candidates = includeExtensions
+                    ? MineBridgeCommandPolicy.visibleTopLevelCommands(true, serverStatusEnabled, playerListEnabled)
+                    : MineBridgeCommandPolicy.visibleCommands(canAdminister, serverStatusEnabled, playerListEnabled);
+            return candidates.stream()
                     .filter(value -> value.startsWith(args[0].toLowerCase(Locale.ROOT)))
                     .toList();
         }
+        if (args.length >= 2 && "extensions".equalsIgnoreCase(args[0]) && canAdminister) {
+            ExtensionAdminCommandHandler handler = resolveExtensionHandler();
+            if (handler != null) {
+                return handler.tabComplete(args);
+            }
+        }
         return List.of();
+    }
+
+    private ExtensionAdminCommandHandler resolveExtensionHandler() {
+        ExtensionLifecycleController controller = explicitController;
+        Executor executor = explicitMainThreadExecutor;
+        if (controller == null && plugin != null) {
+            CommandSubsystem subsystem = plugin.getCommandSubsystem();
+            if (subsystem != null) {
+                controller = subsystem.getLifecycleController();
+            }
+            if (executor == null) {
+                executor = plugin.getMainThreadExecutor();
+            }
+        }
+        if (controller == null) {
+            return null;
+        }
+        return new ExtensionAdminCommandHandler(controller, executor);
     }
 }
